@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="{{palette}}" data-skin="{{skin}}" data-skin-default="{{skin_default}}" data-skin-switch="{{skin_switch}}" data-skin-pinned="{{skin_pinned}}">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <!-- The {{...}} values are filled in by the server from the portfolio's
+       settings; see render_page and serve_index in backend/app/main.py. -->
+  <meta name="description" content="{{site_description}}" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="{{site_name}}" />
+  <meta property="og:description" content="{{site_description}}" />
+  <meta name="color-scheme" content="light dark" />
+  <title>{{site_name}}</title>
+
+  <link id="favicon" rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%231b1a17'/%3E%3Cpath d='M30 66 50 28l20 38' fill='none' stroke='%239a3412' stroke-width='7' stroke-linejoin='round'/%3E%3C/svg%3E" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Colour palettes (used by skins that opt in) and the page base. The
+       skin's own skin.css is added by /static/js/boot.js. -->
+  <link rel="stylesheet" href="/static/css/tokens.css" />
+  <link rel="stylesheet" href="/static/css/base.css" />
+
+  <script>
+    // Before first paint: the visitor's own skin and palette, when the owner
+    // lets visitors choose. Kept inline and tiny so nothing flashes.
+    try {
+      var d = document.documentElement.dataset;
+      if (d.skinSwitch === "true") {
+        var s = localStorage.getItem("portfolio.skin");
+        if (d.skinPinned !== "true" && s && /^[a-z0-9][a-z0-9-]{0,31}$/.test(s)) d.skin = s;
+        var t = localStorage.getItem("portfolio.theme");
+        if (t) d.theme = t;
+      }
+    } catch (e) {}
+  </script>
+</head>
+
+<body>
+  <!-- Every skin gives its question input id="ask". -->
+  <a class="skip-link" href="#ask">Skip to the question box</a>
+
+  <div id="app" aria-busy="true">
+    <noscript><p class="boot-error">This portfolio needs JavaScript to answer questions.</p></noscript>
+  </div>
+
+  <script type="module" src="/static/js/boot.js"></script>
+</body>
+</html>

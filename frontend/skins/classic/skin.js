@@ -1,0 +1,314 @@
+/**
+ * Classic: a chat with a knowledge rail. The reference skin.
+ *
+ * Layout: masthead (identity, look switcher, archive button on mobile), a
+ * rail of levels beside the conversation, a composer, and a slim footer.
+ * Everything it knows comes from `app` (see /static/js/core/app.js); the
+ * other files in this folder are its parts.
+ *
+ * To build a new skin, start from skins-guide.md, not from a copy of this:
+ * classic has grown details (sheets, nudges, staged loading) a first skin
+ * doesn't need.
+ */
+
+import { announce, applyConfiguredTheme, createThemePicker, el, icon } from "/static/js/core/kit.js";
+import { renderInlineChallenge, renderLevelPanel } from "./challenges.js";
+import { renderFooter } from "./footer.js";
+import { Rail } from "./rail.js";
+import { Sheet } from "./sheet.js";
+import { Thread } from "./thread.js";
+
+export function mount(root, app) {
+  const dom = buildShell();
+  root.replaceChildren(dom.shell);
+
+  const thread = new Thread(dom.thread, dom.threadInner);
+  const sheet = new Sheet();
+  const railSheet = new Sheet();
+  const rail = new Rail(dom.rail, openLevel);
+  let openLevelId = null;
+
+  const handlers = {
+    onAttempt: attempt,
+    onHint: (level, challenge) => app.hint(level.id, challenge.id),
+  };
+
+  /* ---------------------------------------------------------- render -- */
+
+  function renderIdentity() {
+    const { branding, owner } = app;
+    dom.name.textContent = app.siteName;
+    document.title = app.siteName;
+
+    const subline = owner.headline || branding.tagline;
+    dom.tagline.textContent = subline || "";
+    dom.tagline.hidden = !subline;
+
+    const avatarUrl = app.state.avatar_url;
+    if (avatarUrl) {
+      const image = el("img", { className: "avatar", src: avatarUrl, alt: "", loading: "eager" });
+      dom.avatar.replaceWith(image);
+      dom.avatar = image;
+      const favicon = document.getElementById("favicon");
+      if (favicon) favicon.href = avatarUrl;
+    } else {
+      const initialFrom = owner.name || app.siteName;
+      dom.avatar.textContent = initialFrom.trim().charAt(0).toUpperCase() || "·";
+    }
+  }
+
+  function render() {
+    const { branding } = app;
+    applyConfiguredTheme(branding.theme, branding.accent, {
+      allowVisitor: branding.allow_visitor_theme !== false,
+    });
+    renderIdentity();
+    renderFooter(dom.footer, app.footer, branding, app.owner);
+    dom.input.placeholder = app.copy("chat_placeholder");
+
+    // Knowledge mode: no levels, no progression chrome, chat takes everything.
+    const showProgression = app.showProgression;
+    dom.shell.dataset.mode = showProgression ? "portfolio" : "knowledge";
+    dom.railTrigger.hidden = !showProgression;
+    if (showProgression) {
+      rail.render(app.state);
+      dom.railBadge.textContent = `${app.state.unlocked_count}/${app.state.total_levels}`;
+    }
+
+    if (railSheet.isOpen && showProgression) railSheet.setContent(buildRailSheetContent());
+    if (sheet.isOpen && openLevelId) {
+      const level = app.level(openLevelId);
+      if (level) sheet.open(level.name, renderLevelPanel(level, { ...handlers, copy: branding }));
+    }
+
+    dom.hint.textContent = app.privacyNote;
+  }
+
+  function buildRailSheetContent() {
+    const container = el("div", { className: "rail rail-in-sheet" });
+    const sheetRail = new Rail(container, (level) => {
+      railSheet.close();
+      openLevel(level);
+    });
+    sheetRail.setActive(rail.activeId);
+    sheetRail.render(app.state);
+    return container;
+  }
+
+  /* -------------------------------------------------------- behaviour -- */
+
+  function openLevel(level) {
+    openLevelId = level.id;
+    rail.setActive(level.id);
+    rail.render(app.state);
+    sheet.open(level.name, renderLevelPanel(level, { ...handlers, copy: app.branding }));
+  }
+
+  async function attempt(level, challenge, answer) {
+    const result = await app.attempt(level.id, challenge.id, answer);
+    if (result.newly_unlocked_names.length) {
+      sheet.close();
+      thread.addUnlock(result.newly_unlocked_names, app.branding);
+    }
+    return result;
+  }
+
+  async function ask(question) {
+    const text = question.trim();
+    if (!text) return;
+
+    dom.input.value = "";
+    dom.input.style.height = "auto";
+    thread.addUser(text);
+    dom.send.disabled = true;
+    dom.input.disabled = true;
+    const stop = thread.startPending();
+
+    try {
+      const reply = await app.ask(text);
+      stop();
+      thread.addAssistant(reply.answer, reply.sources, reply.actions);
+      if (reply.offer) {
+        const node = renderInlineChallenge(reply.offer.level, {
+          ...handlers,
+          copy: app.branding,
+          lockedName: reply.offer.lockedName,
+        });
+        if (node) thread.addChallenge(node);
+      }
+      if (reply.nudge) {
+        thread.addNudge(reply.nudge, () => openLevel(reply.nudge), app.branding);
+      }
+    } catch (error) {
+      stop();
+      // Errors aren't stored: replaying "the server was down" next week helps nobody.
+      thread.addError(error.message);
+    } finally {
+      dom.send.disabled = false;
+      dom.input.disabled = false;
+      focusComposer();
+    }
+  }
+
+  /**
+   * Put the cursor back in the question box — unless the visitor is typing
+   * somewhere else, such as a challenge answer.
+   */
+  function focusComposer() {
+    const active = document.activeElement;
+    const busy =
+      active &&
+      active !== dom.input &&
+      (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.isContentEditable);
+    if (!busy) dom.input.focus();
+  }
+
+  function wireComposer() {
+    // On touch devices this would raise the keyboard before a word is read.
+    if (window.matchMedia("(pointer: fine)").matches) focusComposer();
+
+    // Clicking the transcript is a read gesture: land the caret back in the box.
+    dom.thread.addEventListener("click", (event) => {
+      if (event.target.closest("a, button, input, textarea, select, label")) return;
+      if (window.getSelection()?.toString()) return;
+      focusComposer();
+    });
+
+    dom.form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      ask(dom.input.value);
+    });
+
+    // Enter sends; Shift+Enter makes a new line.
+    dom.input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        dom.form.requestSubmit();
+      }
+    });
+
+    // Grow the textarea with its content, up to the CSS max-height.
+    dom.input.addEventListener("input", () => {
+      dom.input.style.height = "auto";
+      dom.input.style.height = `${Math.min(dom.input.scrollHeight, 144)}px`;
+    });
+  }
+
+  /* ------------------------------------------------------------ start -- */
+
+  wireComposer();
+  dom.railTrigger.addEventListener("click", () => {
+    railSheet.open("The archive", buildRailSheetContent());
+  });
+
+  if (!app.state) {
+    thread.addError(`Couldn't load the portfolio: ${app.loadError?.message || "unknown error"}`);
+    announce("The portfolio failed to load.");
+    return;
+  }
+
+  // The look switcher: colours always (unless the owner fixed them), themes
+  // when more than one is installed.
+  if (app.branding.allow_visitor_theme !== false) {
+    const skins = app.skins;
+    dom.masthead.prepend(
+      createThemePicker({
+        skins: skins.canSwitch ? skins.list : [],
+        currentSkin: skins.current,
+        onSkin: skins.choose,
+      })
+    );
+  }
+
+  render();
+  app.on("state", render);
+
+  if (!app.history.length) {
+    thread.renderWelcome(
+      { ...app.branding, welcome_message: app.copy("welcome_message") },
+      (question) => {
+        dom.input.value = question;
+        ask(question);
+      }
+    );
+    if (app.isEmpty) {
+      // Keep the welcome visible — this notice explains the empty portfolio.
+      thread.addSystem(
+        "There's nothing here to ask about yet. If this is your portfolio, add documents from the admin console.",
+        { keepWelcome: true }
+      );
+    }
+  } else {
+    thread.restore(app.history, {
+      onClear: () => {
+        app.clearHistory();
+        // Unlocked levels live in the signed token, so starting over keeps them.
+        window.location.reload();
+      },
+    });
+    announce("Your previous conversation was restored.");
+  }
+}
+
+/** The static frame: masthead, rail, conversation, composer, footer. */
+function buildShell() {
+  const avatar = el("div", { className: "avatar avatar-fallback", attrs: { "aria-hidden": "true" }, text: "·" });
+  const name = el("div", { className: "identity-name" });
+  const tagline = el("div", { className: "identity-tagline", hidden: true });
+  const railBadge = el("span", { className: "rail-trigger-badge", text: "0/0" });
+  const railTrigger = el(
+    "button",
+    {
+      type: "button",
+      className: "btn btn-ghost rail-trigger",
+      attrs: { "aria-label": "Open the knowledge archive" },
+    },
+    [icon("layers"), railBadge]
+  );
+  const masthead = el("div", { className: "masthead-actions" }, [railTrigger]);
+  const rail = el("aside", { className: "rail", attrs: { "aria-label": "Knowledge levels and progress" } });
+  const threadInner = el("div", { className: "thread-inner", attrs: { "aria-live": "polite" } });
+  const thread = el("div", { className: "thread", attrs: { tabindex: "-1" } }, [threadInner]);
+  const input = el("textarea", {
+    id: "ask",
+    rows: 1,
+    attrs: { maxlength: "2000", placeholder: "Ask a question…", autocomplete: "off" },
+  });
+  const send = el(
+    "button",
+    { type: "submit", className: "btn btn-primary", attrs: { "aria-label": "Send question" } },
+    [icon("send")]
+  );
+  const form = el("form", { className: "composer-inner" }, [
+    el("label", { className: "sr-only", attrs: { for: "ask" }, text: "Ask a question" }),
+    input,
+    send,
+  ]);
+  const hint = el("p", { className: "composer-hint" });
+  // Outside the thread on purpose: contact links belong to the site, so they
+  // stay put instead of scrolling away between two answers.
+  const footer = el("footer", { className: "site-footer", hidden: true });
+
+  const shell = el("div", { className: "app" }, [
+    el("header", { className: "masthead" }, [
+      el("div", { className: "identity" }, [
+        avatar,
+        el("div", { className: "identity-text" }, [name, tagline]),
+      ]),
+      masthead,
+    ]),
+    el("div", { className: "workspace" }, [
+      rail,
+      el("main", { className: "conversation" }, [
+        thread,
+        el("div", { className: "composer" }, [form, hint]),
+        footer,
+      ]),
+    ]),
+  ]);
+
+  return {
+    shell, avatar, name, tagline, masthead, railTrigger, railBadge, rail,
+    thread, threadInner, form, input, send, hint, footer,
+  };
+}

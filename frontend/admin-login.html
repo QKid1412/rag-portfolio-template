@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="editorial">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Sign in · {{site_name}}</title>
+
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%231b1a17'/%3E%3Cpath d='M30 66 50 28l20 38' fill='none' stroke='%239a3412' stroke-width='7' stroke-linejoin='round'/%3E%3C/svg%3E" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="/static/css/tokens.css" />
+  <link rel="stylesheet" href="/static/css/app.css" />
+  <link rel="stylesheet" href="/static/css/admin.css" />
+
+  <script>
+    try {
+      var t = localStorage.getItem("portfolio.theme");
+      if (t) document.documentElement.dataset.theme = t;
+    } catch (e) {}
+  </script>
+</head>
+
+<body class="login-body">
+  <main class="login-card">
+    <p class="eyebrow">Owner access</p>
+    <h1>Sign in</h1>
+    <p class="muted small">Manage the documents, levels, and branding behind this portfolio.</p>
+
+    <form id="login-form" style="display:flex;flex-direction:column;gap:1rem">
+      <label class="field">
+        <span>Admin key</span>
+        <input
+          id="admin-key"
+          type="password"
+          autocomplete="current-password"
+          required
+          placeholder="Your ADMIN_API_KEY"
+        />
+      </label>
+      <button class="btn btn-primary" type="submit">Sign in</button>
+      <p id="login-status" class="small" role="status" aria-live="polite"></p>
+    </form>
+
+    <a class="small muted" href="/">← Back to the portfolio</a>
+  </main>
+
+  <script type="module">
+    import { api } from "/static/js/core/api.js";
+
+    const form = document.getElementById("login-form");
+    const input = document.getElementById("admin-key");
+    const status = document.getElementById("login-status");
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      status.style.color = "";
+      status.textContent = "Signing in…";
+
+      try {
+        await api.login(input.value);
+        window.location.assign("/admin");
+      } catch (error) {
+        status.style.color = "var(--color-danger)";
+        status.textContent = error.message;
+        input.select();
+      }
+    });
+  </script>
+</body>
+</html>

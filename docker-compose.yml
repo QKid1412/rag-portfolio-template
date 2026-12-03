@@ -1,0 +1,17 @@
+services:
+  portfolio:
+    build:
+      context: .
+      args:
+        # true = self-contained image that runs with no API key, but adds
+        # ~2 GB (PyTorch). false = small image, requires an LLM API key.
+        LOCAL_EMBEDDINGS: "${LOCAL_EMBEDDINGS:-false}"
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      # Uploads, the Chroma index, the live portfolio config, and the avatar.
+      # Without this, every redeploy starts from an empty portfolio.
+      - ./backend/data:/app/backend/data
+    restart: unless-stopped

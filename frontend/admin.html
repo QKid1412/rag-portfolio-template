@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="editorial">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Console · {{site_name}}</title>
+
+  <link id="favicon" rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%231b1a17'/%3E%3Cpath d='M30 66 50 28l20 38' fill='none' stroke='%239a3412' stroke-width='7' stroke-linejoin='round'/%3E%3C/svg%3E" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="/static/css/tokens.css" />
+  <link rel="stylesheet" href="/static/css/app.css" />
+  <link rel="stylesheet" href="/static/css/admin.css" />
+
+  <script>
+    try {
+      var t = localStorage.getItem("portfolio.theme");
+      if (t) document.documentElement.dataset.theme = t;
+    } catch (e) {}
+  </script>
+</head>
+
+<body class="admin-body">
+  <a class="skip-link" href="#panel">Skip to content</a>
+
+  <div class="admin-shell">
+    <header class="masthead">
+      <div class="identity">
+        <div class="avatar avatar-fallback" aria-hidden="true">·</div>
+        <div class="identity-text">
+          <div class="identity-name">Console</div>
+          <div class="identity-tagline">Manage {{site_name}}</div>
+        </div>
+      </div>
+      <div id="masthead-actions" class="masthead-actions">
+        <a class="btn btn-ghost" href="/">View portfolio</a>
+        <button id="logout" type="button" class="btn btn-ghost">Sign out</button>
+      </div>
+    </header>
+
+    <div class="admin-layout">
+      <nav class="admin-nav" aria-label="Console sections">
+        <ul id="admin-tabs" class="admin-tabs" role="tablist"></ul>
+      </nav>
+
+      <main id="panel" class="admin-panel" tabindex="-1">
+        <div id="panel-content"></div>
+      </main>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="/static/js/admin.js"></script>
+</body>
+</html>

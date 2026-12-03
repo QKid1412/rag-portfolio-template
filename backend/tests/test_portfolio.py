@@ -1,0 +1,761 @@
+"""Business-rule tests for access control, unlocking, and answer validation.
+
+Run with:  python -m pytest backend/tests -q      (from the repository root)
+
+These cover the rules that must not regress. Retrieval and generation are
+stubbed, so the suite needs no API key, no model download, and no network.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.llm.base import Answer, Verdict  # noqa: E402
+from app.llm.local_provider import LocalProvider  # noqa: E402
+from app.portfolio.challenges import ChallengeError, grade, public_challenges  # noqa: E402
+from app.portfolio.grading import grade_answer  # noqa: E402
+from app.portfolio.models import (  # noqa: E402
+    Branding,
+    Challenge,
+    ContactLink,
+    Footer,
+    Level,
+    PortfolioConfig,
+    PortfolioSettings,
+    QuestionOption,
+    UnlockRule,
+)
+from app.portfolio.progress import Progress, decode, encode  # noqa: E402
+from app.portfolio.unlocking import resolve_unlocked, visible_levels  # noqa: E402
+from app.rag.access import build_policy  # noqa: E402
+
+
+# ------------------------------------------------------------- fixtures ---
+
+
+class FakeProvider:
+    """Stands in for a language model. Records whether it was consulted."""
+
+    name = "fake"
+    available = True
+
+    def __init__(self, verdict: bool = True) -> None:
+        self.verdict = verdict
+        self.calls = 0
+
+    def generate_answer(self, question, passages):
+        return Answer(text="stub", cited=[])
+
+    def summarize(self, text):
+        return None
+
+    def evaluate_answer(self, question, expected, given):
+        self.calls += 1
+        return Verdict(correct=self.verdict, feedback="stub")
+
+
+class FakeRegistry:
+    """Minimal registry double with the one method access control uses."""
+
+    def __init__(self, documents: dict[str, str | None]) -> None:
+        # document_id -> level_id
+        self.documents = documents
+
+    def documents_for_levels(self, level_ids, fallback_level_id):
+        return [
+            doc_id
+            for doc_id, level_id in self.documents.items()
+            if (level_id or fallback_level_id) in level_ids
+        ]
+
+
+def build_config(levels_enabled: bool = True) -> PortfolioConfig:
+    return PortfolioConfig(
+        settings=PortfolioSettings(levels_enabled=levels_enabled),
+        branding=Branding(site_name="Test"),
+        levels=[
+            Level(
+                id="one",
+                name="One",
+                order=1,
+                visibility="public",
+                unlock=UnlockRule(type="always"),
+                challenges=[
+                    Challenge(id="q1", type="yes_no", prompt="Yes?", expected="yes"),
+                    Challenge(id="q2", type="number", prompt="How many?", expected="7"),
+                ],
+            ),
+            Level(
+                id="two",
+                name="Two",
+                order=2,
+                unlock=UnlockRule(type="challenges", level_id="one", required_correct=2),
+                challenges=[
+                    Challenge(
+                        id="q3",
+                        type="multiple_choice",
+                        prompt="Which?",
+                        expected="b",
+                        options=[
+                            QuestionOption(id="a", text="Redis"),
+                            QuestionOption(id="b", text="Kafka"),
+                        ],
+                    )
+                ],
+            ),
+            Level(
+                id="three",
+                name="Three",
+                order=3,
+                unlock=UnlockRule(type="previous_level", level_id="two"),
+            ),
+            Level(
+                id="secret",
+                name="Secret",
+                order=4,
+                visibility="secret",
+                unlock=UnlockRule(type="all_questions", level_id="two"),
+            ),
+        ],
+    )
+
+
+def registry() -> FakeRegistry:
+    return FakeRegistry(
+        {"doc1": "one", "doc2": "two", "doc3": "three", "doc4": "secret", "doc5": None}
+    )
+
+
+def solved(**levels) -> Progress:
+    progress = Progress()
+    for level_id, ids in levels.items():
+        for challenge_id in ids:
+            progress.mark_solved(level_id, challenge_id)
+    return progress
+
+
+# --------------------------------------------------- 1-3: access control ---
+
+
+def test_levels_off_makes_every_document_retrievable():
+    policy = build_policy(build_config(levels_enabled=False), registry(), Progress())
+    assert policy.unrestricted is True
+    assert policy.filter_for_store() is None
+
+
+def test_levels_on_restricts_to_unlocked_documents():
+    policy = build_policy(build_config(), registry(), Progress())
+    assert policy.unrestricted is False
+    # doc5 is unassigned, so it falls back to the entry level and is allowed.
+    assert set(policy.allowed_document_ids) == {"doc1", "doc5"}
+    assert "doc2" not in policy.allowed_document_ids
+
+
+def test_locked_documents_cannot_be_reached_by_forging_progress():
+    """A tampered token must not widen the retrieval scope."""
+    forged = decode("eyJzIjp7Im9uZSI6WyJxMSIsInEyIl19LCJpYXQiOjF9.notasignature")
+    policy = build_policy(build_config(), registry(), forged)
+    assert "doc2" not in policy.allowed_document_ids
+    assert set(policy.allowed_document_ids) == {"doc1", "doc5"}
+
+
+def test_unlocking_widens_the_retrieval_scope():
+    progress = solved(one=["q1", "q2"])
+    policy = build_policy(build_config(), registry(), progress)
+    assert set(policy.allowed_document_ids) == {"doc1", "doc2", "doc5"}
+    assert "doc3" not in policy.allowed_document_ids
+
+
+def test_empty_scope_never_falls_through_to_an_unfiltered_search():
+    config = build_config()
+    empty = FakeRegistry({})
+    policy = build_policy(config, empty, Progress())
+    assert policy.is_empty is True
+    assert policy.filter_for_store() == []  # an empty allow-list, not None
+
+
+# --------------------------------------------------------- 4-5: unlocking ---
+
+
+def test_correct_answers_unlock_the_next_level():
+    config, progress = build_config(), Progress()
+    provider = FakeProvider()
+
+    grade(config, progress, "one", "q1", "yes")
+    result = grade(config, progress, "one", "q2", "7")
+
+    assert result.verdict.correct is True
+    assert [level.id for level in result.newly_unlocked] == ["two"]
+    assert "two" in resolve_unlocked(config, progress.solved)
+
+
+def test_incorrect_answers_do_not_unlock():
+    config, progress = build_config(), Progress()
+    result = grade(config, progress, "one", "q1", "no")
+    assert result.verdict.correct is False
+    assert result.newly_unlocked == []
+    assert "two" not in resolve_unlocked(config, progress.solved)
+
+
+def test_previous_level_rule_requires_completing_that_level():
+    config = build_config()
+    unlocked = resolve_unlocked(config, solved(one=["q1", "q2"]).solved)
+    assert "three" not in unlocked
+
+    unlocked = resolve_unlocked(config, solved(one=["q1", "q2"], two=["q3"]).solved)
+    assert "three" in unlocked
+
+
+def test_attempting_a_locked_level_is_refused():
+    with pytest.raises(ChallengeError):
+        grade(build_config(), Progress(), "two", "q3", "b")
+
+
+def test_deleting_a_question_revokes_credit_for_it():
+    """Progress is intersected with the live question list."""
+    config = build_config()
+    progress = solved(one=["q1", "q2"])
+    assert "two" in resolve_unlocked(config, progress.solved)
+
+    config.levels[0].challenges = [config.levels[0].challenges[0]]
+    assert "two" not in resolve_unlocked(config, progress.solved)
+
+
+def test_secret_levels_stay_off_the_map_until_unlocked():
+    config = build_config()
+    listed = [lv.id for lv in visible_levels(config, resolve_unlocked(config, {}))]
+    assert "secret" not in listed
+
+    progress = solved(one=["q1", "q2"], two=["q3"])
+    unlocked = resolve_unlocked(config, progress.solved)
+    assert "secret" in [lv.id for lv in visible_levels(config, unlocked)]
+
+
+def test_levels_off_unlocks_everything():
+    config = build_config(levels_enabled=False)
+    assert resolve_unlocked(config, {}) == {"one", "two", "three", "secret"}
+
+
+# ------------------------------------------------------------- 6: hints ---
+
+
+def test_public_questions_never_leak_the_answer_or_the_hint():
+    config = build_config()
+    config.levels[0].challenges[0].hint = "Look at the intro."
+
+    public = public_challenges(config.levels[0], Progress())
+    payload = [item.model_dump() for item in public]
+
+    assert all("expected" not in item for item in payload)
+    assert all("hint" not in item for item in payload)
+    assert payload[0]["has_hint"] is True
+
+    # Multiple choice sends options but never marks the correct one.
+    mc = public_challenges(config.levels[1], Progress())[0].model_dump()
+    assert {o["id"] for o in mc["options"]} == {"a", "b"}
+    assert "expected" not in mc
+
+
+# ----------------------------------------------------- 7-10: validation ---
+
+
+@pytest.mark.parametrize(
+    "answer,expected",
+    [("yes", True), ("Yes!", True), ("y", True), ("no", False), ("nope", False)],
+)
+def test_yes_no_validation(answer, expected):
+    challenge = Challenge(id="q", type="yes_no", prompt="?", expected="yes")
+    provider = FakeProvider()
+    assert grade_answer(challenge, answer, provider).correct is expected
+    assert provider.calls == 0  # deterministic: never reaches a model
+
+
+@pytest.mark.parametrize(
+    "answer,expected", [("7", True), ("about 7 years", True), ("7 years", True), ("9", False)]
+)
+def test_number_validation(answer, expected):
+    challenge = Challenge(id="q", type="number", prompt="?", expected="7")
+    provider = FakeProvider()
+    assert grade_answer(challenge, answer, provider).correct is expected
+    assert provider.calls == 0
+
+
+def test_number_tolerance():
+    challenge = Challenge(id="q", type="number", prompt="?", expected="7", tolerance=1)
+    provider = FakeProvider()
+    assert grade_answer(challenge, "6", provider).correct is True
+    assert grade_answer(challenge, "9", provider).correct is False
+
+
+@pytest.mark.parametrize("answer,expected", [("b", True), ("Kafka", True), ("a", False)])
+def test_multiple_choice_validation(answer, expected):
+    challenge = Challenge(
+        id="q",
+        type="multiple_choice",
+        prompt="?",
+        expected="b",
+        options=[QuestionOption(id="a", text="Redis"), QuestionOption(id="b", text="Kafka")],
+    )
+    provider = FakeProvider()
+    assert grade_answer(challenge, answer, provider).correct is expected
+    assert provider.calls == 0
+
+
+def test_short_text_matches_leniently_before_asking_a_model():
+    challenge = Challenge(id="q", type="short_text", prompt="?", expected="C#")
+    provider = FakeProvider(verdict=False)
+    assert grade_answer(challenge, "c#", provider).correct is True
+    assert grade_answer(challenge, "It was C#.", provider).correct is True
+    assert provider.calls == 0
+
+
+def test_short_text_falls_back_to_the_provider_when_wording_differs():
+    challenge = Challenge(id="q", type="short_text", prompt="?", expected="C sharp")
+    provider = FakeProvider(verdict=True)
+    assert grade_answer(challenge, "the dotnet language", provider).correct is True
+    assert provider.calls == 1
+
+
+def test_free_text_always_uses_the_provider():
+    challenge = Challenge(id="q", type="free_text", prompt="?", expected="anything")
+    provider = FakeProvider(verdict=True)
+    assert grade_answer(challenge, "a thoughtful answer", provider).correct is True
+    assert provider.calls == 1
+
+
+def test_blank_answers_are_rejected_without_a_model_call():
+    challenge = Challenge(id="q", type="free_text", prompt="?", expected="x")
+    provider = FakeProvider()
+    assert grade_answer(challenge, "   ", provider).correct is False
+    assert provider.calls == 0
+
+
+# ------------------------------------------------------- config validity ---
+
+
+def test_invalid_question_configurations_are_rejected():
+    with pytest.raises(ValueError):
+        Challenge(id="q", type="number", prompt="?", expected="seven")
+    with pytest.raises(ValueError):
+        Challenge(id="q", type="yes_no", prompt="?", expected="maybe")
+    with pytest.raises(ValueError):
+        Challenge(
+            id="q",
+            type="multiple_choice",
+            prompt="?",
+            expected="z",
+            options=[QuestionOption(id="a", text="A"), QuestionOption(id="b", text="B")],
+        )
+
+
+def test_contact_validation():
+    ContactLink(id="c", label="Email", kind="email", value="a@b.com")
+    ContactLink(id="c", label="Site", kind="url", value="https://example.com")
+
+    with pytest.raises(ValueError):
+        ContactLink(id="c", label="Email", kind="email", value="not-an-email")
+    with pytest.raises(ValueError):
+        ContactLink(id="c", label="Site", kind="url", value="example.com")
+
+
+def test_footer_hides_disabled_contacts_and_keeps_order():
+    footer = Footer(
+        contacts=[
+            ContactLink(id="b", label="B", kind="url", value="https://b.com", order=2),
+            ContactLink(id="a", label="A", kind="url", value="https://a.com", order=1),
+            ContactLink(
+                id="c", label="C", kind="url", value="https://c.com", order=3, enabled=False
+            ),
+        ]
+    )
+    assert [c.label for c in footer.visible_contacts()] == ["A", "B"]
+
+
+# -------------------------------------------------------- progress token ---
+
+
+def test_progress_tokens_round_trip_and_resist_tampering():
+    progress = solved(one=["q1", "q2"])
+    token = encode(progress)
+
+    assert decode(token).solved == {"one": ["q1", "q2"]}
+    assert decode(token[:-4] + "0000").solved == {}
+    assert decode("garbage").solved == {}
+    assert decode(None).solved == {}
+
+
+# ------------------------------------------------ local processor intact ---
+
+
+def test_local_provider_answers_without_any_network_call():
+    from app.llm.base import Passage
+
+    provider = LocalProvider(embed_fn=None)
+    answer = provider.generate_answer(
+        "what?", [Passage(text="# Heading\n\nSome content.", document_id="d", filename="f.md")]
+    )
+    assert "Some content." in answer.text
+    assert "# Heading" not in answer.text  # markdown is tidied for display
+    assert answer.cited == [0]
+
+
+def test_local_provider_grades_by_word_overlap_without_embeddings():
+    provider = LocalProvider(embed_fn=None, similarity_threshold=0.5)
+    assert provider.evaluate_answer("?", "business and computer science",
+                                    "computer science and business").correct is True
+    assert provider.evaluate_answer("?", "business and computer science",
+                                    "marine biology").correct is False
+
+
+def test_local_provider_reports_no_evidence_rather_than_inventing_wording():
+    """With nothing retrieved, the provider reports "unknown" and says nothing.
+
+    Only the RAG layer knows whether "no evidence" means the portfolio lacks
+    this or the visitor hasn't unlocked it, so the wording belongs there.
+    """
+    answer = LocalProvider(embed_fn=None).generate_answer("what?", [])
+    assert answer.state == "unknown"
+    assert answer.text == ""
+
+
+def test_local_provider_quotes_the_part_of_a_passage_that_matches():
+    from app.llm.base import Passage
+
+    passage = Passage(
+        text=(
+            "I studied marine biology before moving into software. "
+            "My first role was building internal reporting tools. "
+            "After that I spent two years on payments infrastructure. "
+            "The Panama Canal project used Kafka for event-driven messaging. "
+            "Each service published domain events onto its own topic. "
+            "Later I moved into platform work. "
+            "Outside of work I run long distances. "
+            "I also keep bees."
+        ),
+        document_id="d",
+        filename="f.md",
+    )
+    answer = LocalProvider(embed_fn=None).generate_answer(
+        "What did you use Kafka for?", [passage]
+    )
+    assert "Kafka" in answer.text
+    assert "marine biology" not in answer.text  # too far before the match
+    assert "keep bees" not in answer.text       # too far after it
+
+
+# ------------------------------------------- enable / disable (§8, §11, §19) ---
+
+
+def test_disabled_levels_disappear_from_every_guest_path():
+    config = build_config()
+    config.levels[1].enabled = False  # "two"
+
+    assert "two" not in {lv.id for lv in config.ordered_levels()}
+    assert config.level("two") is None
+    assert "two" not in resolve_unlocked(config, solved(one=["q1", "q2"]).solved)
+    assert "two" not in {lv.id for lv in visible_levels(config, resolve_unlocked(config, {}))}
+
+
+def test_admin_still_sees_disabled_levels():
+    """Otherwise you could disable a level and never turn it back on."""
+    config = build_config()
+    config.levels[1].enabled = False
+    assert "two" in {lv.id for lv in config.all_levels()}
+
+
+def test_documents_in_a_disabled_level_become_unretrievable():
+    """Disabling is how you take knowledge offline without deleting it."""
+    config = build_config()
+    progress = solved(one=["q1", "q2"])
+
+    before = build_policy(config, registry(), progress)
+    assert "doc2" in before.allowed_document_ids
+
+    config.levels[1].enabled = False
+    after = build_policy(config, registry(), progress)
+    assert "doc2" not in after.allowed_document_ids
+
+
+def test_unassigned_documents_fall_back_to_the_first_enabled_level():
+    config = build_config()
+    config.levels[0].enabled = False  # disable the entry level
+
+    # "one" is gone, so the entry level is now the next enabled one.
+    assert config.entry_level_id() == "two"
+
+
+def test_disabled_questions_are_hidden_and_stop_counting():
+    config = build_config()
+    level = config.levels[0]
+
+    assert len(public_challenges(level, Progress())) == 2
+    assert "two" in resolve_unlocked(config, solved(one=["q1", "q2"]).solved)
+
+    level.challenges[1].enabled = False
+    assert [c.id for c in public_challenges(level, Progress())] == ["q1"]
+
+    # required_correct is 2, but only one question is live, so it can't be met.
+    assert "two" not in resolve_unlocked(config, solved(one=["q1", "q2"]).solved)
+
+
+def test_a_disabled_question_cannot_be_answered():
+    config = build_config()
+    config.levels[0].challenges[0].enabled = False
+
+    with pytest.raises(ChallengeError, match="doesn't exist"):
+        grade(config, Progress(), "one", "q1", "yes")
+
+
+def test_re_enabling_a_question_restores_credit_for_it():
+    """Progress is ignored while disabled, not discarded."""
+    config = build_config()
+    progress = solved(one=["q1", "q2"])
+    config.levels[0].challenges[1].enabled = False
+    assert "two" not in resolve_unlocked(config, progress.solved)
+
+    config.levels[0].challenges[1].enabled = True
+    assert "two" in resolve_unlocked(config, progress.solved)
+
+
+def test_question_order_controls_display_sequence():
+    config = build_config()
+    level = config.levels[0]
+    level.challenges[0].order, level.challenges[1].order = 2, 1
+    assert [c.id for c in public_challenges(level, Progress())] == ["q2", "q1"]
+
+
+# --------------------------------------------- configurable copy (§5, §20) ---
+
+
+def test_contact_icon_is_a_free_form_slug_not_an_enum():
+    """A platform the icon set doesn't cover must still be configurable."""
+    contact = ContactLink(
+        id="c", label="Mastodon", kind="url",
+        value="https://mastodon.social/@x", icon="mastodon",
+    )
+    assert contact.icon == "mastodon"
+
+    # Omitting it is fine too.
+    assert ContactLink(id="d", label="Site", kind="url", value="https://a.co").icon == ""
+
+
+def test_branding_copy_defaults_to_blank_so_the_ui_can_fall_back():
+    branding = Branding()
+    assert branding.chat_placeholder == ""
+    assert branding.challenge_prompt == ""
+    assert branding.unlock_message == ""
+    assert branding.locked_message == ""
+
+
+def test_config_is_written_as_readable_utf8(tmp_path):
+    """The config is documented as hand-editable, so no \\uXXXX escapes."""
+    from app.portfolio.models import PortfolioConfig
+    from app.portfolio.store import PortfolioStore
+
+    store = PortfolioStore(directory=tmp_path)
+    store.save(
+        PortfolioConfig(
+            branding=Branding(tagline="Explore — deeply", intro="日本語 and “quotes”")
+        )
+    )
+
+    raw = (tmp_path / "portfolio.json").read_text(encoding="utf-8")
+    assert "Explore — deeply" in raw
+    assert "日本語" in raw
+    assert "\\u" not in raw
+
+    store.invalidate()
+    assert store.load().branding.tagline == "Explore — deeply"
+
+
+def test_branding_copy_round_trips(tmp_path):
+    from app.portfolio.models import PortfolioConfig
+    from app.portfolio.store import PortfolioStore
+
+    store = PortfolioStore(directory=tmp_path)
+    config = PortfolioConfig(
+        branding=Branding(
+            chat_placeholder="Interrogate me…",
+            challenge_prompt="Think you were paying attention?",
+            unlock_message="Another layer just opened.",
+            locked_message="Not yet.",
+        )
+    )
+    store.save(config)
+    store.invalidate()
+
+    reloaded = store.load().branding
+    assert reloaded.chat_placeholder == "Interrogate me…"
+    assert reloaded.challenge_prompt == "Think you were paying attention?"
+    assert reloaded.unlock_message == "Another layer just opened."
+    assert reloaded.locked_message == "Not yet."
+
+
+# --------------------------------------------------- first-run experience ---
+
+
+class StubStore:
+    """Vector store double that returns whatever it was handed.
+
+    Honours `allowed_document_ids` as the real store does, so a locked
+    document is only ever returned to a search that was scoped to it.
+    """
+
+    def __init__(self, hits=None):
+        self.hits = hits or []
+        self.last_filter = "unset"
+
+    def query(self, question, top_k=None, allowed_document_ids=None):
+        self.last_filter = allowed_document_ids
+        if allowed_document_ids is None:
+            return self.hits
+        allowed = set(allowed_document_ids)
+        return [hit for hit in self.hits if hit["document_id"] in allowed]
+
+
+def stub_hit(document_id: str, text: str = "Relevant material.") -> dict:
+    return {
+        "id": f"{document_id}:0",
+        "text": text,
+        "document_id": document_id,
+        "filename": f"{document_id}.md",
+        "chunk_index": 0,
+        "score": 0.62,
+    }
+
+
+def test_empty_portfolio_says_nothing_is_here_not_that_it_is_locked():
+    """A fresh install has no documents — that is not the same as 'locked'."""
+    from app.rag.query import RAGService
+
+    config = build_config()
+    service = RAGService(vector_store=StubStore())
+    policy = build_policy(config, FakeRegistry({}), Progress())
+
+    answer = service.query("anything?", policy, config, registry_docs={}).answer
+    assert "nothing here" in answer.lower()
+    assert "hidden" not in answer.lower()
+
+
+def test_locked_portfolio_says_locked_not_empty():
+    from app.rag.query import RAGService
+
+    config = build_config()
+    # The answer exists and is relevant — it just sits behind a locked level.
+    service = RAGService(vector_store=StubStore(hits=[stub_hit("doc2")]))
+    # Documents exist, but every one of them sits in a level that is locked.
+    registry = FakeRegistry({"doc2": "two", "doc3": "three"})
+    policy = build_policy(config, registry, Progress())
+
+    reply = service.query(
+        "anything?",
+        policy,
+        config,
+        registry_docs={"doc2": {"level_id": "two"}, "doc3": {"level_id": "three"}},
+    )
+    assert reply.state == "locked"
+    assert "haven't opened" in reply.answer.lower()
+
+
+def test_no_results_points_at_the_next_locked_level_but_never_a_secret_one():
+    from app.rag.query import RAGService
+
+    config = build_config()
+    # Both locked levels hold something that matches. Only the non-secret one
+    # may be named.
+    service = RAGService(
+        vector_store=StubStore(hits=[stub_hit("doc2"), stub_hit("doc4")])
+    )
+    policy = build_policy(config, registry(), Progress())
+
+    reply = service.query(
+        "anything?",
+        policy,
+        config,
+        {"doc1": {"level_id": "one"}, "doc2": {"level_id": "two"},
+         "doc4": {"level_id": "secret"}},
+    )
+    assert reply.state == "locked"
+    assert "Two" in reply.answer          # the next locked level is named
+    assert "Secret" not in reply.answer   # the secret level never is
+    # The offered challenge is the unlocked level's, never the locked one's.
+    assert reply.challenge_level_id == "one"
+
+
+def test_locked_is_never_claimed_for_knowledge_that_does_not_exist():
+    """"There's more, deeper in" must be true, not a way to avoid saying no.
+
+    Every locked level here is empty, so the only honest answer is that the
+    portfolio doesn't contain this — §19's unknown-versus-locked distinction.
+    """
+    from app.rag.query import RAGService
+
+    config = build_config()
+    service = RAGService(vector_store=StubStore(hits=[]))
+    policy = build_policy(config, registry(), Progress())
+
+    reply = service.query(
+        "what's your favourite film?", policy, config, {"doc1": {"level_id": "one"}}
+    )
+    assert reply.state == "unknown"
+    assert "don't have" in reply.answer.lower()
+    assert reply.challenge_level_id is None
+
+
+def test_knowledge_mode_passes_no_filter_to_the_vector_store():
+    """Levels off must mean an unfiltered search, not a wide allow-list."""
+    from app.rag.query import RAGService
+
+    config = build_config(levels_enabled=False)
+    store = StubStore()
+    service = RAGService(vector_store=store)
+    policy = build_policy(config, registry(), Progress())
+
+    service.query("anything?", policy, config, {"doc1": {}})
+    assert store.last_filter is None
+
+
+def test_portfolio_mode_passes_an_explicit_allow_list():
+    from app.rag.query import RAGService
+
+    config = build_config()
+    store = StubStore()
+    service = RAGService(vector_store=store)
+    policy = build_policy(config, registry(), Progress())
+
+    service.query("anything?", policy, config, {"doc1": {}})
+    assert store.last_filter == ["doc1", "doc5"]
+
+
+def test_missing_local_embedder_explains_the_fix_to_the_owner_not_the_visitor():
+    from app.llm.factory import clear_provider_error, last_provider_error
+    from app.rag.query import RAGService
+    from app.rag.vector_store import LocalEmbedderUnavailable
+
+    class BrokenStore(StubStore):
+        def query(self, *args, **kwargs):
+            raise LocalEmbedderUnavailable(
+                "Local embeddings are not installed... "
+                "pip install -r backend/requirements-local.txt"
+            )
+
+    config = build_config()
+    service = RAGService(vector_store=BrokenStore())
+    policy = build_policy(config, registry(), Progress())
+
+    clear_provider_error()
+    response = service.query("anything?", policy, config, {"doc1": {}})
+
+    # The visitor gets a sentence, not a stack trace or install instructions.
+    assert response.state == "error"
+    assert "requirements-local.txt" not in response.answer
+    assert "try again" in response.answer
+
+    # The owner gets the actual fix, via the log and the console.
+    error = last_provider_error()
+    assert error is not None and "requirements-local.txt" in error.message

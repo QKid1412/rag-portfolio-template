@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+.pytest_cache/
+
+# Runtime data: uploads, vector index, live portfolio config, uploaded avatar.
+# The repo seed lives in config/portfolio.json instead.
+backend/data/uploads/*
+backend/data/chroma/*
+backend/data/portfolio/*
+backend/data/profile/*
+backend/data/models/
+!backend/data/*/.gitkeep
+
+# vibe-deploy's local state and deploy logs
+.vibe-deploy/
+
+# OS / IDE
+.DS_Store
+.vscode/
+.idea/
+
+# Logs
+*.log

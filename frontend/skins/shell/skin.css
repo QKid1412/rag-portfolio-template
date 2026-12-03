@@ -1,0 +1,112 @@
+/* Shell — a terminal. Self-contained: it ignores the colour palettes and
+   styles only what is inside .sh (plus the page background). */
+
+:root {
+  --sh-bg: #0a0d0b;
+  --sh-panel: #0f1411;
+  --sh-text: #c9e8cf;
+  --sh-dim: #7f9a85;
+  --sh-accent: #5ee08a;
+  --sh-warn: #f2b155;
+  --sh-ok: #5ee08a;
+  --sh-rule: #1d2a22;
+  --sh-font: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+html, body { background: var(--sh-bg); }
+body { color: var(--sh-text); font-family: var(--sh-font); }
+
+.sh {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr); /* never wider than the screen */
+  height: 100vh;
+  height: 100dvh;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+
+.sh ::selection { background: var(--sh-accent); color: var(--sh-bg); }
+.sh :focus-visible { outline: 2px solid var(--sh-accent); outline-offset: 2px; }
+
+/* Top bar */
+.sh-status {
+  display: flex; align-items: center; gap: 0.25rem 1.25rem; flex-wrap: wrap; min-width: 0;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--sh-rule);
+  background: var(--sh-panel);
+  font-size: 0.8125rem;
+}
+.sh-status .sh-cmd { margin-left: auto; }
+
+/* Output + prompt */
+.sh-main {
+  display: flex; flex-direction: column; min-height: 0; min-width: 0;
+  width: 100%; max-width: 92ch; margin: 0 auto;
+}
+.sh-screen {
+  flex: 1; overflow-y: auto; overscroll-behavior: contain;
+  padding: 1.25rem 1rem 0.5rem;
+}
+.sh-line { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.55em; }
+.sh-echo { margin-top: 0.75rem; }
+.sh-answer { margin: 0.25rem 0 0.35rem; }
+.sh-quote { border-left: 2px solid var(--sh-rule); padding-left: 0.75rem; color: var(--sh-dim); }
+
+.sh-input-line {
+  display: flex; align-items: center; gap: 0.6rem;
+  padding: 0.65rem 1rem 0.9rem;
+}
+.sh-prompt { color: var(--sh-accent); white-space: nowrap; }
+.sh-input {
+  flex: 1; min-width: 0;
+  background: transparent; border: 0; padding: 0.25rem 0;
+  color: var(--sh-text); caret-color: var(--sh-accent);
+  font: inherit; font-size: max(16px, 1em); /* 16px stops iOS zooming in */
+}
+.sh-input:focus { outline: none; }
+.sh-input-line:focus-within { box-shadow: inset 0 1px 0 var(--sh-rule); }
+
+/* Tokens */
+.sh-dim { color: var(--sh-dim); }
+.sh-small { font-size: 0.8125rem; }
+.sh-strong { color: #ffffff; font-weight: 700; }
+.sh-accent { color: var(--sh-accent); }
+.sh-ok { color: var(--sh-ok); }
+.sh-warn { color: var(--sh-warn); }
+.sh-title {
+  color: var(--sh-accent); font-weight: 700;
+  font-size: clamp(1.25rem, 4vw, 1.75rem); letter-spacing: 0.04em;
+}
+.sh-grant {
+  display: inline-block; margin: 0.35rem 0;
+  padding: 0.1rem 0.5rem; background: var(--sh-accent); color: var(--sh-bg); font-weight: 700;
+}
+
+.sh a { color: var(--sh-accent); text-underline-offset: 3px; }
+.sh-cmd {
+  background: none; border: 0; padding: 0 0.15rem; margin: 0;
+  font: inherit; color: var(--sh-accent);
+  text-decoration: underline dotted; text-underline-offset: 3px;
+  cursor: pointer; min-height: 1.55em;
+}
+.sh-cmd:hover { background: var(--sh-accent); color: var(--sh-bg); text-decoration: none; }
+
+/* Footer */
+.sh-footer {
+  display: flex; flex-wrap: wrap; gap: 0.35rem 1.25rem; align-items: center;
+  padding: 0.5rem 1rem; border-top: 1px solid var(--sh-rule);
+  font-size: 0.75rem; background: var(--sh-panel);
+}
+.sh-footer .sh-dim { margin-left: auto; }
+
+@media (max-width: 600px) {
+  .sh { font-size: 0.875rem; }
+  .sh-screen { padding: 1rem 0.75rem 0.5rem; }
+  .sh-input-line { padding: 0.5rem 0.75rem 0.75rem; }
+  .sh-prompt { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sh-input { caret-shape: block; }
+}

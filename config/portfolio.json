@@ -1,0 +1,156 @@
+{
+  "settings": {
+    "levels_enabled": true
+  },
+  "branding": {
+    "site_name": "My Portfolio",
+    "tagline": "A portfolio you can talk to, and unlock.",
+    "intro": "This isn't a page you scroll. It's a body of knowledge you interview. Ask a question, follow what interests you, and prove you were paying attention to open the next layer.",
+    "welcome_message": "Start anywhere. Ask what I do, what I've built, or how I think about a problem.",
+    "suggested_questions": [
+      "Who are you, in one paragraph?",
+      "What have you actually shipped?",
+      "What are you strongest at?"
+    ],
+    "theme": "editorial",
+    "accent": null
+  },
+  "owner": {
+    "name": "",
+    "headline": "",
+    "bio": ""
+  },
+  "footer": {
+    "show": true,
+    "tagline": "Ask questions. Explore the work.",
+    "note": "",
+    "contacts": [
+      {
+        "id": "email",
+        "label": "Email",
+        "kind": "email",
+        "value": "hello@example.com",
+        "enabled": false,
+        "order": 1
+      },
+      {
+        "id": "github",
+        "label": "GitHub",
+        "kind": "url",
+        "value": "https://github.com/example",
+        "enabled": false,
+        "order": 2
+      },
+      {
+        "id": "linkedin",
+        "label": "LinkedIn",
+        "kind": "url",
+        "value": "https://linkedin.com/in/example",
+        "enabled": false,
+        "order": 3
+      }
+    ]
+  },
+  "levels": [
+    {
+      "id": "surface",
+      "name": "The Surface",
+      "subtitle": "Introduction",
+      "description": "The short version: who this is, where they came from, and what they're for.",
+      "order": 1,
+      "visibility": "public",
+      "unlock": { "type": "always" },
+      "challenges": [
+        {
+          "id": "surface-education",
+          "type": "short_text",
+          "prompt": "This portfolio's owner has a mixed academic background. Which two fields does their education combine?",
+          "expected": "business and computer science",
+          "hint": "Ask about their education or background — the answer is in the first paragraph.",
+          "explanation": "The mix is deliberate: business shapes what gets built, computer science shapes how well.",
+          "order": 1
+        },
+        {
+          "id": "surface-open",
+          "type": "yes_no",
+          "prompt": "Are they currently open to new opportunities?",
+          "expected": "yes",
+          "hint": "Try asking about their availability.",
+          "order": 2
+        }
+      ]
+    },
+    {
+      "id": "work",
+      "name": "The Work",
+      "subtitle": "Experience",
+      "description": "Roles held, systems touched, and what was actually delivered.",
+      "order": 2,
+      "visibility": "gated",
+      "unlock": { "type": "challenges", "level_id": "surface", "required_correct": 2 },
+      "challenges": [
+        {
+          "id": "work-stack",
+          "type": "multiple_choice",
+          "prompt": "In their developer role, which pair of systems did they work with day to day?",
+          "expected": "b",
+          "options": [
+            { "id": "a", "text": "GraphQL APIs and MongoDB" },
+            { "id": "b", "text": "REST APIs and SQL databases" },
+            { "id": "c", "text": "gRPC services and Redis" },
+            { "id": "d", "text": "SOAP services and Oracle" }
+          ],
+          "hint": "Ask what they worked with as a software developer.",
+          "order": 1
+        },
+        {
+          "id": "work-roles",
+          "type": "number",
+          "prompt": "How many distinct roles are described in their experience?",
+          "expected": "2",
+          "tolerance": 0,
+          "hint": "Count the job titles, not the individual responsibilities.",
+          "explanation": "A software developer role and a developer internship.",
+          "order": 2
+        }
+      ]
+    },
+    {
+      "id": "craft",
+      "name": "The Craft",
+      "subtitle": "Technical depth",
+      "description": "Architecture, trade-offs, and the reasoning behind the decisions.",
+      "order": 3,
+      "visibility": "gated",
+      "unlock": { "type": "challenges", "level_id": "work", "required_correct": 2 },
+      "challenges": [
+        {
+          "id": "craft-retrieval",
+          "type": "free_text",
+          "prompt": "Their document-chat project splits text before storing it. Why does chunking on natural boundaries beat a fixed character window?",
+          "expected": "Splitting on paragraph and sentence boundaries keeps each chunk a coherent, self-contained unit, so retrieval returns passages that still make sense instead of fragments cut mid-thought.",
+          "hint": "Ask how the document chat project handles chunking — think about what happens to a sentence cut in half.",
+          "order": 1
+        },
+        {
+          "id": "craft-graphics",
+          "type": "short_text",
+          "prompt": "Their arcade game demonstrates two programming disciplines. Name either one.",
+          "expected": "object-oriented programming",
+          "hint": "Ask about the 2D arcade game and what it demonstrates.",
+          "order": 2
+        }
+      ]
+    },
+    {
+      "id": "backstage",
+      "name": "Behind the Scenes",
+      "subtitle": "Hidden",
+      "description": "Working philosophy, side quests, and the things that never fit on a CV.",
+      "order": 4,
+      "visibility": "gated",
+      "unlock": { "type": "previous_level", "level_id": "craft" },
+      "challenges": []
+    }
+  ]
+}

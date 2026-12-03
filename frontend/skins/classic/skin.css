@@ -1,0 +1,3 @@
+/* Classic uses the shared application styles (also used by the console),
+   coloured by the palette tokens in /static/css/tokens.css. */
+@import url("/static/css/app.css");

@@ -1,0 +1,26 @@
+/* ==========================================================================
+   Page base, shared by every skin: only what a page needs before a skin
+   loads (screen-reader text, the skip link, the loading state). Each skin's
+   skin.css styles everything else, so skins never fight each other.
+   ========================================================================== */
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; }
+[hidden] { display: none !important; }
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px;
+  padding: 0; margin: -1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+.skip-link {
+  position: absolute; left: 1rem; top: -4rem; z-index: 100;
+  padding: 0.5rem 1rem; background: #111; color: #fff; border-radius: 6px;
+}
+.skip-link:focus { top: 1rem; }
+
+/* Until the skin mounts: a blank page, not a flash of unstyled markup. */
+#app[aria-busy="true"] { min-height: 100vh; }
+.boot-error { max-width: 36rem; margin: 4rem auto; padding: 0 1rem; font-family: system-ui, sans-serif; }

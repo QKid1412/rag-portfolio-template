@@ -1,0 +1,166 @@
+from pathlib import Path
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT_DIR = Path(__file__).resolve().parents[2]
+
+# Values that look like a key but aren't one. Kept here so both the env-based
+# and the admin-panel-based configuration reject the same placeholders.
+KEY_PLACEHOLDERS = {
+    "sk-your-key-here",
+    "sk-...",
+    "changeme",
+    "change-me",
+    "your-api-key",
+}
+
+
+LOCAL_CORS_ORIGINS = "http://localhost:8000,http://127.0.0.1:8000"
+
+
+def looks_like_real_key(key: str) -> bool:
+    """True when a string is plausibly a usable API key rather than a placeholder."""
+    key = (key or "").strip()
+    if len(key) < 8:
+        return False
+    return key.lower() not in KEY_PLACEHOLDERS
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=ROOT_DIR / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # --- LLM (env defaults; the admin panel can override these at runtime) ---
+    openai_api_key: str = ""
+    openai_model: str = "gpt-4o-mini"
+    openai_embedding_model: str = "text-embedding-3-small"
+    use_local_embeddings: bool = False
+    local_processor_enabled: bool = True
+
+    @property
+    def openai_enabled(self) -> bool:
+        """Whether the .env-provided key is usable.
+
+        Runtime resolution (env + admin overrides) lives in app.llm.factory;
+        this stays for backwards compatibility and bootstrap-time checks.
+        """
+        key = self.openai_api_key.strip()
+        return looks_like_real_key(key) and key.startswith("sk-")
+
+    # --- Admin / transport security ---
+    admin_api_key: str = ""
+    admin_cookie_secure: bool = False
+    # Other sites allowed to call the API. Unset or blank: the site's own
+    # address on Render (RENDER_EXTERNAL_URL, which Render sets on every web
+    # service), else the local development addresses. The page and the API
+    # share one address, so this matters only for a frontend hosted elsewhere
+    # or a custom domain.
+    cors_origins: str = ""
+    render_external_url: str = ""
+    rate_limit_per_minute: int = 20
+    # Site-wide ceiling on paid AI calls visitors can trigger per day (UTC):
+    # answers and open-answer grading. Past it, visitors get the free local
+    # processor until midnight. 0 turns the cap off. At gpt-4o-mini prices
+    # 300 calls is roughly $0.15-0.60 a day. See app/llm/daily_cap.py.
+    ai_daily_limit: int = 300
+
+    # Signs guest progress tokens so unlocked levels cannot be forged in the
+    # browser. Falls back to a value derived from admin_api_key, then to a
+    # generated secret persisted under portfolio_dir.
+    progress_secret: str = ""
+    progress_token_days: int = 90
+
+    # --- Storage ---
+    upload_dir: Path = ROOT_DIR / "backend" / "data" / "uploads"
+    chroma_dir: Path = ROOT_DIR / "backend" / "data" / "chroma"
+    profile_dir: Path = ROOT_DIR / "backend" / "data" / "profile"
+    portfolio_dir: Path = ROOT_DIR / "backend" / "data" / "portfolio"
+    # Documents that ship with the code: indexed at every startup, so they
+    # survive hosts that wipe the disk. See content/README.md.
+    content_dir: Path = ROOT_DIR / "content"
+    avatar_max_bytes: int = 2 * 1024 * 1024
+    collection_name: str = "portfolio_docs"
+
+    # --- Retrieval ---
+    chunk_size: int = 800
+    chunk_overlap: int = 120
+    retrieval_top_k: int = 5
+    # Cosine similarity below which a match is treated as noise rather than
+    # evidence. Vector search always returns its top k however unrelated they
+    # are, so without a floor an off-topic question gets handed something that
+    # looks like an answer. Tuned for both MiniLM and text-embedding-3-small,
+    # where unrelated text scores well under 0.15 and real matches clear 0.25.
+    retrieval_min_score: float = 0.18
+    # --- Evidence rule (app/rag/evidence.py) ---
+    # One rule decides both "this answers it" and "there's more of this
+    # further in", so the two can never disagree about what counts. A chunk is
+    # strong evidence when   semantic + LEXICAL_WEIGHT * lexical >= MIN_SCORE,
+    # or when it is a distinctive semantic match (below). Values were chosen
+    # from the separation observed on the evaluation corpus
+    # (backend/tests/rag_eval, MiniLM) and checked against held-out cases:
+    #
+    #   lexical_weight 0.5 — full coverage of the question's distinctive words
+    #     is worth half a unit of cosine. Lower and generic-overlap chunks win
+    #     on similarity alone; higher and one shared name outweighs meaning.
+    #   min_score 0.45 — true answers scored 0.42-1.3 combined, questions with
+    #     no answer anywhere peaked at 0.35. Sits in that gap, nearer the
+    #     unknowns, because a false "I don't have that" is recoverable and a
+    #     wrong quote is not.
+    #   distinct_min 0.30 / distinct_gap 0.15 — a paraphrase with no shared
+    #     words ("hobbies" vs "trail running") is trusted only when it clearly
+    #     beats every other candidate chunk; a flat top three (0.34 / 0.29 / 0.25 for
+    #     an unknown technology) is topical resemblance, not an answer.
+    #
+    # These are calibrated for local MiniLM embeddings. With an AI provider
+    # the model also judges the evidence and can still say it doesn't know.
+    evidence_lexical_weight: float = 0.5
+    evidence_min_score: float = 0.45
+    evidence_distinct_min_score: float = 0.30
+    evidence_distinct_gap: float = 0.15
+    # locked_margin 0.25 — when the open levels *do* hold decent evidence, a
+    # locked level only takes over if its evidence scores this much higher.
+    # Half the lexical weight: roughly "the locked chunk also has the
+    # question's distinctive words and the open one doesn't". Smaller and
+    # visitors are sent to unlock things they already have an answer to.
+    evidence_locked_margin: float = 0.25
+    # full_match_min 0.12 — the similarity floor for a chunk that contains
+    # every distinctive word of the question. Short questions embed weakly
+    # (0.15-0.17 for true answers to "what did they study?"), while noise sat
+    # under 0.10 on the evaluation corpus.
+    evidence_full_match_min_score: float = 0.12
+
+    # --- Visitor questions ---
+    # Logging what visitors ask is what lets the owner find knowledge gaps.
+    # Off is a supported choice: it stops the log being written at all.
+    log_visitor_questions: bool = True
+
+    # --- Challenges ---
+    # Cosine similarity above which a locally-graded answer counts as correct.
+    challenge_similarity_threshold: float = 0.62
+
+    @field_validator("upload_dir", "chroma_dir", "profile_dir", "portfolio_dir", "content_dir")
+    @classmethod
+    def _anchor_to_repo(cls, value: Path) -> Path:
+        """Resolve relative data paths against the repository, not the CWD.
+
+        `.env` ships relative paths like `backend/data/uploads`. Without this
+        the server would read a different index depending on where it was
+        launched from.
+        """
+        return value if value.is_absolute() else (ROOT_DIR / value).resolve()
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        raw = (
+            self.cors_origins.strip()
+            or self.render_external_url.strip()
+            or LOCAL_CORS_ORIGINS
+        )
+        return [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
+
+
+settings = Settings()

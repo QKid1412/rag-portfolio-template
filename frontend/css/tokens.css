@@ -1,0 +1,198 @@
+/* ==========================================================================
+   Design tokens — see design-system/interactive-portfolio/MASTER.md
+
+   Every theme redefines ONLY the variables in this file. No component
+   stylesheet may hard-code a color, radius, or font family. Adding a theme
+   means adding one [data-theme] block here and nothing else.
+   ========================================================================== */
+
+:root {
+  /* Type roles. --font-display is a display face; never use it below 20px. */
+  --font-display: "Playfair Display", "Iowan Old Style", Georgia, serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* Spacing scale (density 5/10) */
+  --space-xs: 0.25rem;
+  --space-sm: 0.5rem;
+  --space-md: 1rem;
+  --space-lg: 1.5rem;
+  --space-xl: 2rem;
+  --space-2xl: 3rem;
+  --space-3xl: 4rem;
+
+  --measure: 68ch;
+  --rail-width: 19rem;
+
+  /* Motion (dial 3/10). The unlock reveal is the one deliberate exception. */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --transition-fast: 150ms var(--ease);
+  --transition: 220ms var(--ease);
+  --transition-reveal: 600ms var(--ease);
+}
+
+/* --------------------------------------------------------------------------
+   EDITORIAL (default) — warm paper, ink, a single restrained accent.
+   -------------------------------------------------------------------------- */
+:root,
+:root[data-theme="editorial"] {
+  --color-background: #f7f5f0;
+  --color-surface: #fffefb;
+  --color-surface-raised: #f1ede4;
+  --color-text: #1b1a17;
+  --color-muted: #6b665c;
+  --color-primary: #100f0d;
+  --color-accent: #9a3412;
+  --color-accent-soft: rgba(154, 52, 18, 0.09);
+  --color-on-accent: #fffefb;
+  --color-border: #e2ddd1;
+  --color-locked: #b5aea0;
+  --color-success: #15803d;
+  --color-danger: #b91c1c;
+
+  --radius-sm: 4px;
+  --radius: 8px;
+  --radius-lg: 14px;
+
+  --shadow-sm: 0 1px 2px rgba(27, 26, 23, 0.06);
+  --shadow-md: 0 4px 14px rgba(27, 26, 23, 0.08);
+  --shadow-lg: 0 18px 40px rgba(27, 26, 23, 0.12);
+
+  --heading-weight: 600;
+  --texture: none;
+}
+
+/* --------------------------------------------------------------------------
+   MINIMAL — cool neutral, near-invisible chrome, Inter throughout.
+   -------------------------------------------------------------------------- */
+:root[data-theme="minimal"] {
+  --font-display: "Inter", system-ui, sans-serif;
+
+  --color-background: #ffffff;
+  --color-surface: #ffffff;
+  --color-surface-raised: #f4f5f7;
+  --color-text: #16181d;
+  --color-muted: #61656e;
+  --color-primary: #0a0b0d;
+  --color-accent: #1d4ed8;
+  --color-accent-soft: rgba(29, 78, 216, 0.08);
+  --color-on-accent: #ffffff;
+  --color-border: #e4e6ea;
+  --color-locked: #a9adb6;
+  --color-success: #047857;
+  --color-danger: #be123c;
+
+  --radius-sm: 4px;
+  --radius: 10px;
+  --radius-lg: 16px;
+
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow-md: 0 4px 12px rgba(16, 24, 40, 0.07);
+  --shadow-lg: 0 16px 36px rgba(16, 24, 40, 0.1);
+
+  --heading-weight: 650;
+  --texture: none;
+}
+
+/* --------------------------------------------------------------------------
+   MIDNIGHT — elegant technical portfolio. Not "developer neon".
+   -------------------------------------------------------------------------- */
+:root[data-theme="midnight"] {
+  --color-background: #0d0f13;
+  --color-surface: #14171d;
+  --color-surface-raised: #1c2029;
+  --color-text: #e7e9ee;
+  --color-muted: #9aa1af;
+  --color-primary: #ffffff;
+  --color-accent: #e0a458;
+  --color-accent-soft: rgba(224, 164, 88, 0.13);
+  --color-on-accent: #17130c;
+  --color-border: #262b35;
+  --color-locked: #575e6c;
+  --color-success: #4ade80;
+  --color-danger: #f87171;
+
+  --radius-sm: 4px;
+  --radius: 10px;
+  --radius-lg: 16px;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 24px 50px rgba(0, 0, 0, 0.55);
+
+  --heading-weight: 600;
+  --texture: none;
+}
+
+/* --------------------------------------------------------------------------
+   PLAYFUL — more color and rounder, still typographic rather than childish.
+   -------------------------------------------------------------------------- */
+:root[data-theme="playful"] {
+  --font-display: "Inter", system-ui, sans-serif;
+
+  --color-background: #fdf7f2;
+  --color-surface: #ffffff;
+  --color-surface-raised: #fdeee4;
+  --color-text: #23181a;
+  --color-muted: #7a6167;
+  --color-primary: #1a0f12;
+  --color-accent: #d1345b;
+  --color-accent-soft: rgba(209, 52, 91, 0.1);
+  --color-on-accent: #ffffff;
+  --color-border: #f2ded2;
+  --color-locked: #c4a99c;
+  --color-success: #059669;
+  --color-danger: #dc2626;
+
+  --radius-sm: 8px;
+  --radius: 16px;
+  --radius-lg: 26px;
+
+  --shadow-sm: 0 2px 4px rgba(35, 24, 26, 0.06);
+  --shadow-md: 0 8px 20px rgba(35, 24, 26, 0.1);
+  --shadow-lg: 0 22px 48px rgba(35, 24, 26, 0.14);
+
+  --heading-weight: 700;
+  --texture: none;
+}
+
+/* --------------------------------------------------------------------------
+   TERMINAL — monospace throughout, phosphor accent, hard corners.
+   Restrained: no scanlines, no fake CRT curvature.
+   -------------------------------------------------------------------------- */
+:root[data-theme="terminal"] {
+  --font-display: "JetBrains Mono", ui-monospace, monospace;
+  --font-body: "JetBrains Mono", ui-monospace, monospace;
+
+  --color-background: #07090a;
+  --color-surface: #0d1113;
+  --color-surface-raised: #141a1d;
+  --color-text: #cfe3d4;
+  --color-muted: #6f8a78;
+  --color-primary: #eafff0;
+  --color-accent: #4ade80;
+  --color-accent-soft: rgba(74, 222, 128, 0.1);
+  --color-on-accent: #04120a;
+  --color-border: #1d2a22;
+  --color-locked: #45584c;
+  --color-success: #4ade80;
+  --color-danger: #ff6b6b;
+
+  --radius-sm: 0px;
+  --radius: 2px;
+  --radius-lg: 3px;
+
+  --shadow-sm: none;
+  --shadow-md: 0 0 0 1px var(--color-border);
+  --shadow-lg: 0 0 30px rgba(74, 222, 128, 0.06);
+
+  --heading-weight: 700;
+  --texture: none;
+}
+
+/* Owner-configured accent overrides the theme's, applied as an inline style
+   on :root by the branding config. Kept here so the override point is
+   documented rather than hidden in JS. */
+:root[data-accent-override] {
+  --color-accent: var(--accent-override);
+}

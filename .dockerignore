@@ -1,0 +1,14 @@
+# Keep the build context to what the image needs. Above all, never bake an
+# owner's local data into an image layer: backend/data holds their documents,
+# the search index, and the API key saved from the console (ai.json).
+.git
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+.vibe-deploy/
+.pytest_cache/
+**/__pycache__/
+backend/data/
+backend/tests/
