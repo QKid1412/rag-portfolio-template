@@ -199,16 +199,15 @@ def test_guessing_the_admin_key_is_rate_limited(client):
 
 def test_health_is_unavailable_when_nothing_can_embed(client, monkeypatch):
     import importlib.util
-    from types import SimpleNamespace
 
     from app.api import routes
+    from app.services.ai_config import AIConfig
 
     real_find_spec = importlib.util.find_spec
-    monkeypatch.setattr(
-        routes,
-        "resolve_ai_config",
-        lambda: SimpleNamespace(embeddings_are_local=True, openai_usable=False),
+    nothing_configured = AIConfig(
+        provider="auto", api_key="", model="m", embedding_model="e", use_local_embeddings=False
     )
+    monkeypatch.setattr(routes, "resolve_ai_config", lambda: nothing_configured)
     monkeypatch.setattr(
         importlib.util,
         "find_spec",

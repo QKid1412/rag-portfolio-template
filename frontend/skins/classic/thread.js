@@ -168,55 +168,53 @@ export class Thread {
   }
 
   /**
-   * Offer a level's challenge inline, once the visitor has explored enough.
-   * Reads as a continuation of the conversation, not a modal interruption.
+   * Mention an optional area once, after a few questions. Reads as a
+   * continuation of the conversation, not a modal interruption, and asks
+   * nothing of a visitor who only came for the portfolio.
    */
   addNudge(level, onOpen, copy = {}) {
-    const remaining = level.challenge_count - level.solved_count;
     this._append(
       el("div", { className: "message" }, [
         el("div", { className: "nudge" }, [
           el("div", {}, [
             el("p", {
               className: "eyebrow",
-              text: copy.challenge_prompt || "Ready to go deeper?",
+              text: copy.challenge_prompt || "Curious for more?",
             }),
             el("p", {
-              text: `You've been exploring ${level.name}. Answer ${remaining} question${
-                remaining === 1 ? "" : "s"
-              } to open what's next.`,
+              text: `There's an optional part of this portfolio: ${level.name}. ${level.requirement} to open it.`,
             }),
           ]),
           el(
             "button",
-            { type: "button", className: "btn btn-primary btn-sm", on: { click: onOpen } },
-            [icon("unlock", { size: "sm" }), "Take the challenge"]
+            { type: "button", className: "btn btn-sm", on: { click: onOpen } },
+            [icon("compass", { size: "sm" }), "Explore it"]
           ),
         ]),
       ])
     );
   }
 
-  /** Show a level-unlocked celebration inline in the conversation. */
-  addUnlock(names, copy = {}) {
+  /** Say that a tier just opened, inline in the conversation. */
+  addUnlock(names, copy = {}, title = null) {
     const label = names.length === 1 ? names[0] : names.join(" and ");
     this._append(
       el("div", { className: "message" }, [
         el("div", { className: "unlock-banner", attrs: { role: "status" } }, [
           icon("unlock"),
           el("div", {}, [
-            el("div", { className: "unlock-title", text: `${label} unlocked` }),
+            el("div", { className: "unlock-title", text: title || `${label} is open` }),
             el("div", {
               className: "small muted",
               text:
                 copy.unlock_message ||
-                "New documents are now searchable. Ask something deeper.",
+                "Its documents are now part of the conversation. Ask about them.",
             }),
           ]),
         ]),
       ])
     );
-    announce(`${label} unlocked.`);
+    announce(title || `${label} is open.`);
   }
 
   /** Show the staged waiting indicator. Returns a function that clears it. */

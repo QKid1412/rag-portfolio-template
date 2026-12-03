@@ -2,7 +2,7 @@
  * Settings: the product-mode switch.
  *
  * This is a real backend setting, not a UI preference — retrieval consults it
- * on every query. Switching modes never deletes level or document assignments,
+ * on every query. Switching modes never deletes tier or document assignments,
  * so it is fully reversible.
  */
 
@@ -16,13 +16,13 @@ const MODES = [
     id: "portfolio",
     enabled: true,
     name: "Portfolio mode",
-    tagline: "Explore → Ask → Unlock",
+    tagline: "Portfolio first, more to explore",
     description:
-      "Documents are gated by level. Visitors answer challenge questions to open deeper layers, and retrieval is restricted to what they've unlocked.",
+      "The public tiers are open to everyone. Optional tiers open when a visitor answers their questions, and invitation tiers only for people you invite. Retrieval is limited to what each visitor can open.",
     points: [
-      "Levels and progression are shown",
-      "Retrieval is filtered to unlocked documents",
-      "Challenge questions gate each level",
+      "Public tiers always open",
+      "Optional tiers opened by their questions",
+      "Invitation tiers only for invited people",
     ],
   },
   {
@@ -31,11 +31,11 @@ const MODES = [
     name: "Knowledge mode",
     tagline: "Ask anything",
     description:
-      "Every indexed document is searchable straight away. Levels stay configured but are not enforced — the classic chat-with-my-documents experience.",
+      "Questions are switched off: public and optional tiers are searchable straight away — the classic chat-with-my-documents experience. Invitation tiers still need an invitation.",
     points: [
-      "Progression UI is hidden",
-      "Retrieval has no level filter",
-      "No unlock questions required",
+      "No questions asked",
+      "Optional tiers open to everyone",
+      "Invitation tiers stay private",
     ],
   },
 ];
@@ -50,8 +50,8 @@ export async function renderSettings(mount) {
     current = await api.saveSettings({ levels_enabled: levelsEnabled });
     toast(
       levelsEnabled
-        ? "Portfolio mode on — levels are enforced"
-        : "Knowledge mode on — every document is accessible"
+        ? "Portfolio mode on — tiers are enforced"
+        : "Knowledge mode on — questions are off"
     );
     draw();
   });
@@ -113,14 +113,14 @@ export async function renderSettings(mount) {
   clear(
     mount,
     panelHead(
-      "Settings",
-      "Which product this portfolio is. The choice is enforced by the retrieval layer, not just the interface."
+      "Answers & mode",
+      "Whether optional tiers ask their questions, and whether answers show their sources. Enforced by the retrieval layer, not just the interface."
     ),
     body,
     el("div", { className: "notice" }, [
       icon("info"),
       el("p", {
-        text: "Switching to knowledge mode keeps every level, question, and document assignment intact. Switch back at any time and progression resumes exactly as configured.",
+        text: "Switching to knowledge mode keeps every tier, question, invitation, and document assignment intact. Switch back at any time and everything resumes exactly as configured.",
       }),
     ]),
     el("div", { className: "card", style: "margin-top:1.5rem" }, [

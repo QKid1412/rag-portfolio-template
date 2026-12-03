@@ -1,11 +1,10 @@
 /**
  * Page start: load the chosen skin and hand it the app.
  *
- * <html data-skin> names the skin (set by the server, possibly replaced by
- * the visitor's saved choice in index.html). A skin is two files under
- * /static/skins/<id>/: skin.css and skin.js, which exports
- * `mount(root, app)`. If the chosen skin fails to load, the owner's default
- * is tried, then "classic", so a broken skin never means a blank page.
+ * <html data-skin> names the skin: the owner's choice, set by the server.
+ * A skin is two files under /static/skins/<id>/: skin.css and skin.js,
+ * which exports `mount(root, app)`. If it fails to load, "classic" is
+ * tried, so a broken skin never means a blank page.
  *
  * The skin and the portfolio state load in parallel; `mount` runs once both
  * are ready. See skins-guide.md.
@@ -41,7 +40,7 @@ async function loadSkin(id) {
 }
 
 async function firstWorkingSkin() {
-  const candidates = [html.dataset.skin, html.dataset.skinDefault, "classic"].filter(
+  const candidates = [html.dataset.skin, "classic"].filter(
     (id, index, all) => SKIN_ID.test(id || "") && all.indexOf(id) === index
   );
   for (const id of candidates) {
@@ -69,7 +68,11 @@ async function start() {
     );
     return;
   }
-  html.dataset.skin = id;
+  if (id !== html.dataset.skin) {
+    // Fell back: the colour schemes on the page belong to the skin that failed.
+    html.dataset.skin = id;
+    html.dataset.colorChoice = "false";
+  }
   await skin.mount(root, app);
 }
 

@@ -1,5 +1,6 @@
 /**
- * Profile & theme: the site, its owner, welcome copy, voice, theme, avatar.
+ * Profile: the site, its owner, welcome copy, voice, avatar. The theme and
+ * its colours are on the Appearance page.
  *
  * Site and owner are edited side by side but saved as separate settings.
  * The site name titles the page; the owner is who the conversation speaks
@@ -9,11 +10,10 @@
 import { api } from "../core/api.js";
 import { clear, el } from "../core/dom.js";
 import { icon } from "../core/icons.js";
-import { applyTheme, THEMES } from "../core/theme.js";
 import { field, guarded, panelHead, textArea, textInput, toast } from "./shared.js";
 
 export async function renderBranding(mount) {
-  const [payload, skins] = await Promise.all([api.branding(), api.skins()]);
+  const payload = await api.branding();
   const branding = payload.branding;
   const owner = payload.owner || {};
 
@@ -35,12 +35,6 @@ export async function renderBranding(mount) {
     4,
     { maxlength: "1000" }
   );
-  const accentInput = el("input", {
-    type: "text",
-    value: branding.accent || "",
-    attrs: { placeholder: "#9a3412", maxlength: "32", "aria-label": "Accent color hex" },
-  });
-
   // Visitor-facing wording. Blank keeps the built-in copy, so an owner only
   // overrides the lines they care about.
   const placeholderInput = textInput(branding.chat_placeholder || "", {
@@ -67,122 +61,6 @@ export async function renderBranding(mount) {
     placeholder:
       "Direct and concrete. Happy to say “I don't know”. Prefers specifics over adjectives.",
   });
-
-  let selectedTheme = branding.theme || "editorial";
-  let selectedSkin = branding.skin || "classic";
-  const visitorChoice = el("input", {
-    type: "checkbox",
-    checked: branding.allow_visitor_theme !== false,
-  });
-
-  /** One card per installed theme (a folder under frontend/skins/). */
-  const skinCards = skins.map((skin) => {
-    const card = el(
-      "div",
-      {
-        className: `mode-card${skin.id === selectedSkin ? " is-selected" : ""}`,
-        dataset: { skin: skin.id },
-      },
-      [
-        el("h3", { className: "mode-name", text: skin.name }),
-        el("p", { className: "small muted", text: skin.description }),
-        el("div", { style: "display:flex;gap:.5rem;flex-wrap:wrap;margin-top:auto" }, [
-          el(
-            "button",
-            {
-              type: "button",
-              className: "btn btn-sm",
-              attrs: { "aria-pressed": String(skin.id === selectedSkin) },
-              on: {
-                click: () => {
-                  selectedSkin = skin.id;
-                  for (const node of skinCards) {
-                    const on = node.dataset.skin === skin.id;
-                    node.classList.toggle("is-selected", on);
-                    node.querySelector("[aria-pressed]").setAttribute("aria-pressed", String(on));
-                  }
-                },
-              },
-            },
-            ["Use this theme"]
-          ),
-          el("a", {
-            className: "btn btn-ghost btn-sm",
-            href: `/?skin=${encodeURIComponent(skin.id)}`,
-            text: "Preview",
-            attrs: { target: "_blank", rel: "noopener" },
-          }),
-        ]),
-      ]
-    );
-    return card;
-  });
-
-  /**
-   * Preview cards render a miniature of the actual portfolio using each
-   * theme's own tokens — a colour swatch alone doesn't communicate that
-   * Editorial is serif and Terminal is monospace.
-   */
-  function themeCard(theme) {
-    const p = theme.preview;
-    const card = el(
-      "button",
-      {
-        type: "button",
-        className: "theme-card",
-        attrs: { "aria-pressed": String(theme.id === selectedTheme) },
-        dataset: { theme: theme.id },
-        on: {
-          click: () => {
-            selectedTheme = theme.id;
-            cards.forEach((node) =>
-              node.setAttribute("aria-pressed", String(node.dataset.theme === theme.id))
-            );
-            // Apply live, so the choice is seen rather than imagined.
-            applyTheme(theme.id);
-          },
-        },
-      },
-      [
-        el(
-          "span",
-          {
-            className: "theme-preview",
-            attrs: {
-              "aria-hidden": "true",
-              style: `background:${p.bg};border-color:${p.border}`,
-            },
-          },
-          [
-            el("span", { className: "tp-bar", attrs: { style: `background:${p.surface};border-color:${p.border}` } }, [
-              el("span", { className: "tp-dot", attrs: { style: `background:${p.accent}` } }),
-              el("span", { className: "tp-line", attrs: { style: `background:${p.text};width:38%` } }),
-            ]),
-            el("span", { className: "tp-body" }, [
-              el("span", {
-                className: "tp-title",
-                text: "Aa",
-                attrs: { style: `color:${p.text};font-family:${p.font}` },
-              }),
-              el("span", { className: "tp-line", attrs: { style: `background:${p.muted};width:82%` } }),
-              el("span", { className: "tp-line", attrs: { style: `background:${p.muted};width:64%` } }),
-              el("span", {
-                className: "tp-chip",
-                attrs: {
-                  style: `background:${p.accent};border-radius:${p.radius};color:${p.bg}`,
-                },
-              }),
-            ]),
-          ]
-        ),
-        el("span", { className: "theme-card-name", text: theme.name }),
-        el("span", { className: "theme-card-blurb", text: theme.blurb }),
-      ]
-    );
-    return card;
-  }
-
-  const cards = THEMES.map(themeCard);
 
   /* ------------------------------------------------------------ avatar -- */
 
@@ -243,10 +121,6 @@ export async function renderBranding(mount) {
       unlock_message: unlockInput.value.trim(),
       locked_message: lockedInput.value.trim(),
       voice: voiceInput.value.trim(),
-      skin: selectedSkin,
-      allow_visitor_theme: visitorChoice.checked,
-      theme: selectedTheme,
-      accent: accentInput.value.trim() || null,
       heading_font: branding.heading_font,
       body_font: branding.body_font,
     });
@@ -257,8 +131,8 @@ export async function renderBranding(mount) {
   clear(
     mount,
     panelHead(
-      "Profile & theme",
-      "Everything a visitor sees before they ask anything. All of it is configuration — none of it lives in code."
+      "Profile",
+      "Who the site is about and what a visitor reads first. The look is on the Appearance page."
     ),
 
     el("div", { className: "card" }, [
@@ -355,31 +229,6 @@ export async function renderBranding(mount) {
         field("Challenge invitation", challengeInput, "Shown above a level's questions"),
         field("Unlock message", unlockInput, "Shown when a level opens"),
         field("Locked message", lockedInput, "Shown on a level they can't open yet"),
-      ]),
-    ]),
-
-    el("div", { className: "card" }, [
-      el("p", { className: "eyebrow", text: "Theme" }),
-      el("p", {
-        className: "small muted",
-        text: "The whole visitor interface. Preview opens it in a new tab. To add a theme, add a folder under frontend/skins/ (see skins-guide.md).",
-      }),
-      el("div", { className: "mode-grid", style: "margin-top:1rem" }, skinCards),
-      el("label", { className: "inline-check", style: "margin-top:1rem" }, [
-        visitorChoice,
-        el("span", { text: "Let visitors choose their own theme and colours" }),
-      ]),
-    ]),
-
-    el("div", { className: "card" }, [
-      el("p", { className: "eyebrow", text: "Colours" }),
-      el("p", {
-        className: "small muted",
-        text: "For themes that use colour palettes, such as Classic. Selecting one applies it here immediately so you can see it before saving.",
-      }),
-      el("div", { className: "theme-cards", style: "margin-top:1rem" }, cards),
-      el("div", { style: "margin-top:1rem;max-width:16rem" }, [
-        field("Accent override", accentInput, "Optional hex value, e.g. #9a3412"),
       ]),
     ]),
 

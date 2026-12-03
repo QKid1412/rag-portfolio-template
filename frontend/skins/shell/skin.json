@@ -1,5 +1,39 @@
 {
   "name": "Shell",
-  "description": "A terminal. Type questions and commands; challenges run at the prompt.",
-  "palettes": false
+  "description": "A terminal. Ask in plain words or type commands; challenges run at the prompt.",
+  "options": [
+    "density",
+    "width",
+    "accent"
+  ],
+  "colors": [
+    {
+      "id": "phosphor",
+      "name": "Phosphor",
+      "swatch": "#5ee08a",
+      "background": "#0a0d0b",
+      "text": "#c9e8cf"
+    },
+    {
+      "id": "amber",
+      "name": "Amber",
+      "swatch": "#ffb000",
+      "background": "#0f0b05",
+      "text": "#f3d9a8"
+    },
+    {
+      "id": "ice",
+      "name": "Ice",
+      "swatch": "#67e8f9",
+      "background": "#0a1020",
+      "text": "#d6e4ff"
+    },
+    {
+      "id": "paper",
+      "name": "Paper",
+      "swatch": "#1d5c3a",
+      "background": "#f6f3ea",
+      "text": "#1f2328"
+    }
+  ]
 }

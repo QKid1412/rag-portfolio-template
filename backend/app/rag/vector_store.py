@@ -9,7 +9,7 @@ from openai import OpenAI
 
 from app.config import settings
 from app.services.document_parser import Chunk
-from app.services.ai_config import resolve_ai_config
+from app.services.ai_config import NO_KEY, resolve_ai_config
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from app.rag.evidence import TermWeights
@@ -31,13 +31,13 @@ def _get_local_embedder():
             # the message has to say exactly what to do rather than surfacing
             # a bare ImportError from three frames down.
             raise LocalEmbedderUnavailable(
-                "Local embeddings are not installed, and no OpenAI API key is "
+                "Local embeddings are not installed, and no embedding API is "
                 "configured — so there is no way to index or search documents.\n"
                 "Fix either one:\n"
                 "  • pip install -r backend/requirements-local.txt   "
                 "(large download, works offline)\n"
-                "  • or set an API key in .env or the admin console "
-                "(Console → Provider & key)"
+                "  • or set OPENAI_API_KEY or GEMINI_API_KEY in .env (Anthropic "
+                "has no embeddings API; see Console → Provider & key)"
             ) from exc
 
         # device is pinned rather than inferred. Left to itself, recent torch
@@ -50,16 +50,28 @@ def _get_local_embedder():
 
 
 class EmbeddingService:
-    """Embeds text with OpenAI, or locally when no usable key is configured."""
+    """Embeds text through an API (OpenAI, Gemini, or an OpenAI-compatible
+    server), or locally when that is chosen or nothing else can embed.
+
+    Every API option speaks OpenAI's embeddings endpoint, so one client type
+    serves them all; only the key, base URL, and model differ.
+    """
 
     def __init__(self) -> None:
         config = resolve_ai_config()
-        self.use_local = config.embeddings_are_local
+        self.provider = config.effective_embedding_provider
+        self.use_local = self.provider == "local"
         self.signature = config.embedding_signature
-        self.model = config.embedding_model
+        self.model = config.embedding_model_for(self.provider)
         self._openai: OpenAI | None = None
-        if not self.use_local and config.openai_usable:
+        if self.provider == "openai":
             self._openai = OpenAI(api_key=config.api_key)
+        elif not self.use_local:
+            # Never api_key=None: the SDK would send OPENAI_API_KEY to this URL.
+            self._openai = OpenAI(
+                api_key=config.key_for(self.provider) or NO_KEY,
+                base_url=config.base_url_for(self.provider),
+            )
 
     def embed_texts(self, texts: list[str]) -> list[list[float]]:
         if not texts:
@@ -70,11 +82,18 @@ class EmbeddingService:
             return [v.tolist() for v in vectors]
         if not self._openai:
             raise RuntimeError(
-                "OpenAI API key required for embeddings. "
-                "Set OPENAI_API_KEY or USE_LOCAL_EMBEDDINGS=true."
+                "An embedding API key is required. Set OPENAI_API_KEY or "
+                "GEMINI_API_KEY, or USE_LOCAL_EMBEDDINGS=true."
             )
-        response = self._openai.embeddings.create(model=self.model, input=texts)
-        return [item.embedding for item in response.data]
+        if self.provider == "openai":
+            response = self._openai.embeddings.create(model=self.model, input=texts)
+        else:
+            # The SDK asks for base64 by default, which compatible servers
+            # don't all accept; plain floats are the format every one serves.
+            response = self._openai.embeddings.create(
+                model=self.model, input=texts, encoding_format="float"
+            )
+        return [list(item.embedding) for item in response.data]
 
     def embed_query(self, text: str) -> list[float]:
         return self.embed_texts([text])[0]
@@ -234,3 +253,13 @@ class VectorStore:
 
     def count_chunks(self) -> int:
         return self.collection.count()
+
+    def chunks_per_document(self) -> dict[str, int]:
+        """How many chunks each document has in the index (one metadata read)."""
+        data = self.collection.get(include=["metadatas"])
+        counts: dict[str, int] = {}
+        for metadata in data.get("metadatas") or []:
+            document_id = (metadata or {}).get("document_id")
+            if document_id:
+                counts[document_id] = counts.get(document_id, 0) + 1
+        return counts

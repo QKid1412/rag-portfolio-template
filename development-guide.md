@@ -3,8 +3,10 @@
 ## Purpose
 
 A reusable, single-owner interactive portfolio. The owner uploads documents,
-organises them into levels, and configures the site and their own profile.
-Visitors ask questions against the knowledge they have unlocked; they cannot
+organises them into access tiers, and configures the site and their own
+profile. Visitors ask questions against the tiers they can open (public ones,
+optional ones they answered their way into, and invitation ones they hold an
+invitation for); they cannot
 upload, list, download, or delete documents, and they never see the owner's
 configuration beyond what the public page renders.
 
@@ -33,13 +35,15 @@ These are module boundaries with one-way dependencies, not services.
 | Boundary | Modules | Rule |
 |---|---|---|
 | **RAG Core** | `app/rag/`, `app/llm/` | Knows documents, chunks, an `AccessPolicy`, and a `Persona`. Never imports from `portfolio/` except the config type it is handed. |
-| **Portfolio Domain** | `app/portfolio/`, `app/setup/`, `app/services/` | Site, owner, levels, questions, unlock rules, contacts, question log. Turns a progress token into an `AccessPolicy`. |
+| **Portfolio Domain** | `app/portfolio/`, `app/setup/`, `app/services/` | Site, owner, access tiers, questions, invitations, contacts, question log, visitor log. Turns a progress token into an `AccessPolicy`. |
 | **Visitor Experience** | `app/api/`, `app/main.py`, `frontend/` | HTTP and rendering. Holds no authority — every access decision is re-derived on the server per request. |
 
 ## Request flow
 
 ```text
-Owner upload   → routes → ingest.py → parse → chunk → embed → Chroma (+ registry.json)
+Owner upload   → routes → ingest.py: check (type, size, content) → record "pending"
+               → files.put (disk or R2) "uploading" → parse → chunk → embed → Chroma
+               "processing" → "ready" (or "failed" + reason; Retry re-runs from the stored file)
 Visitor ask    → routes → progress.decode(token) → access.build_policy
                → query.py: condense(question, history) → vector_store.query(where=allowed ids)
                → re-check hits against the allow-list → relevance floor
@@ -53,9 +57,12 @@ Key files:
 - `rag/query.py` — answered / unknown / locked / empty / error states; the locked-level probe; provider-failure fallback.
 - `rag/evidence.py` — the evidence rule: semantic similarity plus IDF-weighted lexical support decide whether a chunk answers the question.
 - `rag/conversation.py` — bounded follow-up widening (last 4 turns, 320 chars, 8 terms). Never calls a model.
-- `llm/openai_provider.py` — `persona_block` and `ANSWER_RULES`: the owner is represented by labelled fields, never "You are <site name>".
+- `llm/prompts.py` — `persona_block`, `ANSWER_RULES`, the grader and summary prompts, and the tolerant JSON parsing (`extract_json`, `parse_answer`, `parse_verdict`) every model-backed provider shares. The owner is represented by labelled fields, never "You are <site name>".
+- `llm/openai_provider.py` — one class for OpenAI, Gemini (Google's OpenAI-compatible endpoint), and any OpenAI-compatible base URL; JSON mode with a one-time retry without it for servers that reject `response_format`.
+- `llm/anthropic_provider.py` — Claude through the official `anthropic` SDK (imported lazily, so the app and tests load without it).
 - `llm/local_provider.py` — the no-key path: verbatim excerpts, embedding-similarity grading.
-- `llm/factory.py` — provider selection, and `record_provider_error` / `last_provider_error` (scrubbed of key-shaped strings) for the console.
+- `llm/factory.py` — builds the provider `AIConfig.effective_provider` names, the daily cap (`for_visitor`), and `record_provider_error` / `last_provider_error` (scrubbed of key-shaped strings and configured keys) for the console.
+- `services/ai_config.py` — `AIConfig`: which provider answers (`effective_provider`), which one embeds (`effective_embedding_provider`), the index signature, and where each key may come from. `rag/vector_store.py`'s `EmbeddingService` embeds through it.
 - `portfolio/models.py` — `Branding` (the site), `Owner` (the person), `Footer` (contacts), `Level`, `Challenge`.
 - `portfolio/store.py` — load order (live → repo seed → defaults) and migrations of older config keys.
 - `setup/` — `import` builds a draft and writes nothing; `apply.py` is the only writer.
@@ -64,9 +71,10 @@ Key files:
 ## Public vs admin surface
 
 Public (no auth): `GET /`, `GET /admin/login`, `GET /api/v1/health`,
-`GET /api/v1/portfolio/state`, `POST /api/v1/query`,
-`POST /api/v1/challenges/attempt`, `POST /api/v1/challenges/hint`,
-`GET /api/v1/profile`, `GET /api/v1/profile/avatar`, `POST /api/v1/admin/session`.
+`GET /api/v1/live`, `GET /api/v1/portfolio/state`, `GET /api/v1/skins`,
+`POST /api/v1/query`, `POST /api/v1/challenges/attempt`,
+`POST /api/v1/challenges/hint`, `POST /api/v1/invitations/redeem`,
+`GET /api/v1/profile/avatar`, `POST /api/v1/admin/session`.
 
 Everything else — documents, levels (with expected answers), branding, owner,
 footer, settings, AI config, visitor questions, setup import/apply, reindex —
@@ -96,24 +104,53 @@ All runtime state lives under `backend/data/`, which is gitignored (only the
 backend/data/
   uploads/     original documents and registry.json (level assignment lives here)
   chroma/      vectors and Chroma's SQLite metadata
-  portfolio/   portfolio.json (live config), ai.json (key override),
+  portfolio/   portfolio.json (live config), ai.json (provider choices,
+               models, and an OpenAI key saved in the console),
                progress_secret.txt (if no secret is configured),
                visitor_questions.jsonl
   profile/     avatar image
 ```
 
-A persistent volume is mandatory in deployment.
+With `DATABASE_URL` set, everything in `portfolio/` except the progress
+secret, and `registry.json`, live in Postgres instead (`backend/app/db/`):
+see deployment-guide.md → "Database (Neon)". Each JSON store has a SQL
+twin in `app/db/sql_*.py` with the same methods; `make_*()`/`get_*()` in the
+store's module picks one. Queries use `%s` placeholders and SQL that runs on
+both Postgres and SQLite, so the tests exercise every query without a server.
 
-In the visitor's browser, under the `portfolio.` prefix: `theme` (colours), `skin`, `progress`
+Original files and the avatar go through `app/services/files.py`:
+`LocalFiles` (the folders above) or `R2Files` (a private bucket, when the
+`R2_*` settings are set), with one small interface (`put`, `exists`,
+`delete`, `local_copy`, `iter_bytes`). Files are addressed by a kind and a
+server-made name checked against one pattern, so no owner- or
+visitor-supplied text reaches a path or an object key. Upload checks live in
+`app/services/upload_checks.py`.
+
+Without a database and R2, a persistent volume is mandatory in deployment.
+The vector index is always local, and treated as a cache:
+`app/rag/recovery.py` re-embeds ready documents that have no vectors from
+their stored originals (at startup, in a background thread, and from
+Console → Documents), and the content sync re-indexes content files whose
+vectors are gone. See deployment-guide.md → "The search index (ChromaDB)".
+
+In the visitor's browser, under the `portfolio.` prefix: `color.<skin>` (their colour scheme for that theme), `progress`
 (signed token), `conversation` (≤ 60 messages), `visitor` (a random id, stored
-server-side only as a salted hash). Keys from older versions (`atlas.*`) are
-migrated once by `frontend/js/core/storage.js`.
+server-side only as a salted hash). The keys are named in
+`frontend/js/core/storage.js`.
 
 ## Extending
 
-- **A new unlock rule** — add a member to `models.UnlockType` and a resolver in `portfolio/unlocking.py`.
+- **A database change** — add `backend/app/db/migrations/NNNN_name.sql` (additive only; the runner refuses DROP/DELETE/UPDATE), then the SQL store that uses it, then a test in `test_database.py`.
+- **A new access type** — add it to `models.AccessType`, decide it in `resolve_access` in `portfolio/unlocking.py`, and say how it reads in `requirement_text`. Keep the rule: a tier fails closed when in doubt.
 - **A new question type** — add it to `models.QuestionType`, validate in `Challenge._check_shape`, grade in `portfolio/grading.py`, render in each skin (`frontend/skins/classic/challenges.js`, `normalise` in `frontend/skins/shell/skin.js`).
-- **A new provider** — implement the `LLMProvider` protocol in `llm/base.py` and choose it in `llm/factory.py`. Never raise for ordinary failures; call `record_provider_error` so the owner can see what happened.
+- **A new AI provider** — if it speaks OpenAI's chat-completions API, it is a configuration of `OpenAIProvider` (a base URL, a `name`, a `label`), not new code; users can already reach it as `openai_compatible`. Otherwise:
+  1. Implement the `LLMProvider` protocol (`llm/base.py`) in `llm/<name>_provider.py`, building requests from `llm/prompts.py` and parsing replies with `parse_answer` / `parse_verdict`. Accept a `client=` argument so tests can pass a fake, import the SDK lazily, and let `generate_answer` raise on failure (the caller falls back and records it); `summarize` and `evaluate_answer` catch and degrade.
+  2. In `services/ai_config.py`: add it to `KEYED_PROVIDERS` (its place in that tuple is its place in `auto`), `PROVIDER_LABELS`, `KEY_ENV`, and the `AIConfig` fields, `key_for`, `usable`, `model_for`. If it can embed, also `EMBEDDING_PROVIDERS`, `embedding_model_for`, `embeddings_usable`, and teach `EmbeddingService` to call it; its signature is `<name>:<model>|<chunking>`. Keys come from `settings` only.
+  3. Settings in `config.py`; a model override column in a new migration and `db/sql_ai.FIELDS`; request fields in `AIConfigRequest`; build it in `factory.build_paid_provider`; add its key prefix to `scrub()`; blank its env vars in `tests/conftest.py`.
+  4. Console: add it to `MODES` (and `EMBEDDING_MODES`), `MODEL_FIELD`, `MODEL_HINT` in `frontend/js/admin/ai.js`; the Providers card renders from `/api/v1/ai` on its own.
+  5. Tests with a fake client, as in `tests/test_ai_providers.py`: request shape, reply parsing, `auto` order, signature, and that its key appears in no response or store.
+
+  Never raise for ordinary failures outside `generate_answer`; call `record_provider_error` so the owner can see what happened. The daily cap (`for_visitor`) counts every provider whose `name` is not `local`.
 - **A new theme (a whole interface)** — a folder under `frontend/skins/`; see [skins-guide.md](skins-guide.md).
 - **A new colour palette** — a `[data-theme]` block in `frontend/css/tokens.css` and a row in `frontend/js/core/theme.js`.
 - **Something every skin needs** (a new visitor action) — add it to `PortfolioApp` in `frontend/js/core/app.js`, document it in skins-guide.md, then use it in each skin.
@@ -154,14 +191,42 @@ access-control invariant at each step.
 `tests/test_smoke.py` does the same without a server already running: it
 starts Uvicorn in a subprocess against a temp data directory (with
 `OPENAI_API_KEY` forced empty, so a key in your `.env` is never used), then
-checks health, a locked document staying out of answers, a challenge
-unlocking the next level, knowledge mode, and anonymous admin requests being
+checks health, a locked document staying out of answers, answering an
+optional tier's questions opening it, knowledge mode, and anonymous admin requests being
 refused. Like the evaluation, it is skipped without local embeddings.
 
 Before changing retrieval, upload a known document and check a relevant
 question, a follow-up, an out-of-scope question (should say it doesn't have
-that), and a question only a locked level can answer (should say there's more
-further in, without quoting anything).
+that), and a question only a closed optional tier can answer (should say
+there's more in that tier, without quoting anything). An invitation tier's
+documents must never be hinted at to anyone without the invitation.
+
+`tests/test_access_api.py` checks the access rules through the HTTP API:
+redeeming, revoking and expiring invitations, documents reserved for one
+invitation, rate limits, and that no public response carries a code or hash.
+Every test runs twice: on the JSON files and on the database stores.
+
+`tests/test_database.py` covers migrations, each SQL store, the import (dry
+run, refusal on a non-empty database, all-or-nothing, source files left
+untouched) and export, and the 503/health behaviour when the database is
+down. It runs on SQLite; set `TEST_DATABASE_URL` to the **direct** (not
+pooled) connection string of a throwaway Neon branch to run it on Postgres
+too. Each test creates its own schema there and drops it afterwards.
+
+`tests/test_ai_providers.py` covers provider choice (`auto` order, unusable
+choices falling back), the embedding choice and index signatures (OpenAI and
+local unchanged), each provider's request shape and reply parsing against
+fake clients (including the `response_format` retry), `scrub()` for every
+key shape, the daily cap per provider, and that no endpoint or store ever
+holds a key. Nothing in it reaches a real API.
+
+`tests/test_files.py` covers uploads end to end on the local disk and on an
+in-memory double of R2: the checks (type, size while receiving, content,
+zip bombs, file names), upload states, retry, delete (and that nothing is
+removed when storage fails), owner-only download, the avatar, the health
+report, `copy-to-r2`, and rebuilding a wiped index (missing originals,
+an unreachable bucket, a changed embedding model). No bucket or network is
+needed.
 
 ## Maintenance notes
 

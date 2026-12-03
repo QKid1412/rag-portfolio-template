@@ -4,8 +4,8 @@ This is the only module in the setup package that writes anything. It runs
 after the owner has looked at the draft and pressed Apply — never as a side
 effect of importing.
 
-Ordering matters: levels are written before documents, so every document has a
-level to be assigned to at ingest time and no document is ever briefly
+Ordering matters: tiers are written before documents, so every document has a
+tier to be assigned to at ingest time and no document is ever briefly
 searchable at the wrong tier.
 """
 
@@ -16,7 +16,7 @@ import re
 
 from fastapi import UploadFile
 
-from app.portfolio.models import Challenge, Level, PortfolioConfig, UnlockRule
+from app.portfolio.models import Challenge, Level, PortfolioConfig
 from app.portfolio.store import PortfolioStore
 from app.rag.ingest import IngestionService
 from app.setup.models import ApplyResponse, DraftIdentity, PortfolioDraft
@@ -129,24 +129,25 @@ def apply_draft(
         questions_by_level.setdefault(question.level_key, []).append(challenge)
         question_count += 1
 
-    # -- build the level objects -------------------------------------------
-    new_levels: list[Level] = []
+    # -- build the tiers ---------------------------------------------------
     base_order = (
         max((level.order for level in config.levels), default=0) if mode == "merge" else 0
     )
-
+    new_levels: list[Level] = []
     for position, level in enumerate(included_levels, start=1):
-        unlock_from = key_to_id.get(level.unlock_from or "")
-        rule_type = level.unlock_type
-
-        # A rule pointing at a level that wasn't included would fail open, so
-        # demote it to an always-open level instead.
-        if rule_type != "always" and not unlock_from:
-            rule_type = "always"
-        # Don't gate behind a level that ended up with no questions.
-        if rule_type != "always" and not questions_by_level.get(level.unlock_from or ""):
-            rule_type = "always"
-
+        challenges = questions_by_level.get(level.key, [])
+        if challenges and level.access != "challenge":
+            # Only optional tiers ask questions.
+            question_count -= len(challenges)
+            warnings.append(
+                f"“{level.name.strip()}” isn't optional, so its questions were left out."
+            )
+            challenges = []
+        if level.access == "challenge" and not challenges:
+            warnings.append(
+                f"“{level.name.strip()}” has no questions, so it stays closed until "
+                "you add some in Access tiers."
+            )
         new_levels.append(
             Level(
                 id=key_to_id[level.key],
@@ -154,13 +155,9 @@ def apply_draft(
                 subtitle=level.subtitle.strip(),
                 description=level.description.strip(),
                 order=base_order + position,
-                visibility=level.visibility,
-                unlock=UnlockRule(
-                    type=rule_type,  # type: ignore[arg-type]
-                    level_id=unlock_from if rule_type != "always" else None,
-                    required_correct=max(1, level.required_correct),
-                ),
-                challenges=questions_by_level.get(level.key, []),
+                access=level.access,
+                required_correct=max(1, level.required_correct),
+                challenges=challenges,
             )
         )
 
@@ -190,10 +187,19 @@ def apply_draft(
             )
             continue
         try:
-            ingestion.ingest_upload(_to_upload(document.title, document.content), level_id=level_id)
-            created += 1
+            record = ingestion.ingest_upload(
+                _to_upload(document.title, document.content), level_id=level_id
+            )
         except Exception as exc:
             warnings.append(f"Couldn't index '{document.title}': {exc}")
+            continue
+        if record.get("status") != "failed":
+            created += 1
+        else:
+            warnings.append(
+                f"Couldn't index '{document.title}': {record.get('error')} "
+                "It is listed in Documents, where you can retry it."
+            )
 
     return ApplyResponse(
         documents_created=created,

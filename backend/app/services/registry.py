@@ -9,6 +9,28 @@ from app.services.document_parser import utc_now_iso
 REGISTRY_FILE = "registry.json"
 
 
+# Fields `update` may set back to None, by passing "".
+CLEARABLE = {"invitation_id", "error"}
+
+# An upload's life: the record exists (pending), the file is being stored
+# (uploading), text is being extracted and embedded (processing), then it is
+# searchable (ready) or not (failed, with `error`; the stored file is kept so
+# the owner can retry). Only ready documents are ever shown to visitors.
+STATUSES = ("pending", "uploading", "processing", "ready", "failed")
+UNFINISHED = ("pending", "uploading", "processing")
+
+
+def normalize(record: dict) -> dict:
+    """Records written before upload states said "indexed" for ready."""
+    if record.get("status") in (None, "indexed"):
+        record["status"] = "ready"
+    return record
+
+
+def is_ready(record: dict) -> bool:
+    return record.get("status", "ready") in ("ready", "indexed")
+
+
 class DocumentRegistry:
     """Document metadata, including which level each document belongs to.
 
@@ -28,6 +50,8 @@ class DocumentRegistry:
             try:
                 data = json.loads(self.registry_path.read_text(encoding="utf-8"))
                 data.setdefault("documents", {})
+                for record in data["documents"].values():
+                    normalize(record)
                 return data
             except (json.JSONDecodeError, OSError):
                 return {"documents": {}}
@@ -58,21 +82,6 @@ class DocumentRegistry:
     def total_chunks(self) -> int:
         return sum(doc.get("chunk_count", 0) for doc in self.list_documents())
 
-    def documents_for_levels(
-        self, level_ids: set[str], fallback_level_id: str | None
-    ) -> list[str]:
-        """IDs of documents whose effective level is in `level_ids`.
-
-        A document with no assignment — or one pointing at a level the owner
-        has since deleted — is treated as belonging to `fallback_level_id`.
-        """
-        allowed: list[str] = []
-        for doc in self.list_documents():
-            level_id = doc.get("level_id") or fallback_level_id
-            if level_id in level_ids:
-                allowed.append(doc["id"])
-        return allowed
-
     # -- writes ----------------------------------------------------------
 
     def add(
@@ -85,6 +94,8 @@ class DocumentRegistry:
         summary: str | None = None,
         level_id: str | None = None,
         display_name: str | None = None,
+        invitation_id: str | None = None,
+        status: str = "ready",
     ) -> dict:
         record = {
             "id": document_id,
@@ -95,8 +106,10 @@ class DocumentRegistry:
             "chunk_count": chunk_count,
             "summary": summary,
             "level_id": level_id,
+            # Set when only one invitation's holders may read this document.
+            "invitation_id": invitation_id,
             "order": len(self._data["documents"]),
-            "status": "indexed",
+            "status": status,
             "uploaded_at": utc_now_iso(),
         }
         self._data["documents"][document_id] = record
@@ -104,11 +117,18 @@ class DocumentRegistry:
         return record
 
     def update(self, document_id: str, **fields) -> dict:
-        """Patch a record with the provided fields. Unknown ids raise KeyError."""
+        """Patch a record with the provided fields. Unknown ids raise KeyError.
+
+        None leaves a field alone; for the fields that may be cleared, an
+        empty string clears it.
+        """
         record = self._data["documents"].get(document_id)
         if record is None:
             raise KeyError(f"Document '{document_id}' not found.")
-        record.update({k: v for k, v in fields.items() if v is not None})
+        for key, value in fields.items():
+            if value is None:
+                continue
+            record[key] = None if (key in CLEARABLE and value == "") else value
         self._save()
         return record
 
@@ -125,3 +145,14 @@ class DocumentRegistry:
         if record:
             self._save()
         return record
+
+
+def make_registry() -> DocumentRegistry:
+    """The database-backed registry when DATABASE_URL is set, else the file."""
+    from app.db import get_database
+
+    if get_database() is not None:
+        from app.db.sql_documents import SqlDocumentRegistry
+
+        return SqlDocumentRegistry()
+    return DocumentRegistry()

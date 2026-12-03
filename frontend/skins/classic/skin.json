@@ -1,5 +1,12 @@
 {
   "name": "Classic",
-  "description": "A chat beside a rail of levels. Works with every colour palette.",
-  "palettes": true
+  "description": "An editorial reading layout: the conversation beside a rail of levels.",
+  "options": ["density", "width", "sidebar", "accent"],
+  "colors": [
+    {"id": "editorial", "name": "Editorial", "swatch": "#9a3412", "background": "#f7f5f0", "text": "#1b1a17"},
+    {"id": "minimal", "name": "Minimal", "swatch": "#1d4ed8", "background": "#ffffff", "text": "#16181d"},
+    {"id": "midnight", "name": "Midnight", "swatch": "#e0a458", "background": "#0d0f13", "text": "#e7e9ee"},
+    {"id": "playful", "name": "Playful", "swatch": "#d1345b", "background": "#fdf7f2", "text": "#23181a"},
+    {"id": "terminal", "name": "Terminal", "swatch": "#4ade80", "background": "#07090a", "text": "#cfe3d4"}
+  ]
 }

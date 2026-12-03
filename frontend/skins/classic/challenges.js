@@ -1,9 +1,9 @@
 /**
- * Challenge panel — what a visitor sees when they open a level.
+ * Tier panel — what a visitor sees when they open a tier from the rail.
  *
- * Unlocked levels show their questions. Locked levels show what it takes to
- * open them and nothing else: the server never sends a locked level's prompts,
- * and expected answers never leave the server at all.
+ * Open tiers say so and send the visitor back to the conversation. A closed
+ * optional tier shows its own questions: they are the way in, and answering
+ * enough of them opens it. Expected answers never leave the server.
  *
  * Each question type gets an input suited to it, so a yes/no question is two
  * buttons rather than a text box someone has to guess the format of.
@@ -13,7 +13,7 @@ import { el } from "/static/js/core/dom.js";
 import { icon } from "/static/js/core/icons.js";
 
 /**
- * Build the body of the level sheet.
+ * Build the body of the tier sheet.
  * @param {object} copy - owner-configured wording; blank falls back to default.
  */
 export function renderLevelPanel(level, { onAttempt, onHint, copy = {} }) {
@@ -26,31 +26,41 @@ export function renderLevelPanel(level, { onAttempt, onHint, copy = {} }) {
     parts.push(el("p", { className: "muted", text: level.description }));
   }
 
-  if (!level.unlocked) {
-    parts.push(renderLockedState(level, copy));
-    return el("div", { className: "challenge-panel" }, parts);
-  }
-
-  if (!level.challenges.length) {
+  if (level.unlocked) {
+    const how =
+      level.access === "public"
+        ? "Open to everyone."
+        : level.invited || level.access === "invitation"
+          ? "Open to you through an invitation."
+          : "You've opened this.";
+    const until = level.open_until
+      ? ` Open until ${new Date(level.open_until * 1000).toLocaleDateString()}.`
+      : "";
     parts.push(
       el("div", { className: "card" }, [
-        el("p", { className: "muted small" }, [
-          icon("info", { size: "sm" }),
-          " This level has no unlock challenge yet — it's open to explore. Ask about it in the conversation.",
+        el("p", { className: "small" }, [
+          icon(level.access === "public" ? "fileText" : "checkCircle", { size: "sm" }),
+          ` ${how}${until} Ask about it in the conversation.`,
         ]),
       ])
     );
     return el("div", { className: "challenge-panel" }, parts);
   }
 
-  const remaining = level.challenges.filter((c) => !c.solved).length;
+  if (!level.challenges.length) {
+    parts.push(renderLockedState(level, copy));
+    return el("div", { className: "challenge-panel" }, parts);
+  }
+
+  const answered = level.challenges.filter((c) => c.solved).length;
+  const needed = level.required_count || level.challenges.length;
   parts.push(
     el("div", {}, [
-      el("p", { className: "eyebrow", text: "Challenge" }),
+      el("p", { className: "eyebrow", text: "Optional" }),
+      el("p", { text: copy.challenge_prompt || "Curious for more?" }),
       el("p", {
-        text: remaining
-          ? copy.challenge_prompt || "Ready to go deeper?"
-          : "You've answered everything here.",
+        className: "muted small",
+        text: `${level.requirement}.${answered ? ` ${answered} of ${needed} answered so far.` : ""}`,
       }),
     ])
   );
@@ -67,27 +77,32 @@ export function renderLevelPanel(level, { onAttempt, onHint, copy = {} }) {
 /**
  * One question, offered inline in the conversation.
  *
- * Same card as the level sheet uses, so answering here behaves identically
- * and unlocks immediately. The point of putting it in the thread is that a
- * challenge should read as the next thing the conversation offers — not as a
- * quiz application the visitor has to go and open.
+ * Same card as the tier sheet uses, so answering here behaves identically
+ * and opens the tier immediately. The point of putting it in the thread is
+ * that exploring should read as something the conversation offers — not as
+ * a quiz the visitor has to go and find.
  *
- * @returns {HTMLElement|null} null when the level has nothing left to ask.
+ * @returns {HTMLElement|null} null when the tier has nothing left to ask.
  */
 export function renderInlineChallenge(level, { onAttempt, onHint, copy = {}, lockedName = "" }) {
   const challenge = (level.challenges || []).find((item) => !item.solved);
   if (!challenge) return null;
+  const remaining = Math.max(
+    1,
+    (level.required_count || 1) - level.challenges.filter((c) => c.solved).length
+  );
 
   return el("div", { className: "inline-challenge" }, [
     el("p", { className: "eyebrow" }, [
       icon("unlock", { size: "sm" }),
-      ` ${copy.challenge_prompt || "Want to go deeper?"}`,
+      ` ${copy.challenge_prompt || "Curious for more?"}`,
     ]),
     el("p", {
       className: "small muted",
-      text: lockedName
-        ? `Answer this and “${lockedName}” opens.`
-        : `Answer this to open what's next.`,
+      text:
+        remaining > 1
+          ? `“${lockedName || level.name}” is optional. Answer ${remaining} questions to open it; here's the first.`
+          : `“${lockedName || level.name}” is optional. Answer this to open it.`,
     }),
     renderChallengeCard(level, challenge, { onAttempt, onHint }),
   ]);
@@ -95,8 +110,8 @@ export function renderInlineChallenge(level, { onAttempt, onHint, copy = {}, loc
 
 function renderLockedState(level, copy = {}) {
   return el("div", { className: "card" }, [
-    el("p", { className: "eyebrow" }, [icon("lock", { size: "sm" }), " Locked"]),
-    el("p", { text: copy.locked_message || "Explore the previous level to continue." }),
+    el("p", { className: "eyebrow" }, [icon("lock", { size: "sm" }), " Not open yet"]),
+    el("p", { text: copy.locked_message || "Answer its questions to open it." }),
     level.requirement
       ? el("p", { className: "muted small", text: `To open it: ${level.requirement}.` })
       : null,
@@ -106,21 +121,26 @@ function renderLockedState(level, copy = {}) {
 /* ------------------------------------------------------------- inputs -- */
 
 /**
- * Build the input for a question type.
+ * The same question can be on screen twice (offered in the conversation and
+ * open in the level sheet), so every rendering gets its own ids and radio
+ * group name. Shared names would make the two copies one radio group.
+ */
+let serial = 0;
+
+/**
+ * Build the input for a question type, labelled by the question's prompt.
  * Returns { node, getValue, focus, setDisabled }.
  */
-function buildInput(level, challenge) {
-  const name = `q-${level.id}-${challenge.id}`;
-
+function buildInput(name, promptId, challenge) {
   if (challenge.type === "yes_no") {
-    return buildChoice(name, [
+    return buildChoice(name, promptId, [
       { id: "yes", text: "Yes" },
       { id: "no", text: "No" },
     ]);
   }
 
   if (challenge.type === "multiple_choice") {
-    return buildChoice(name, challenge.options || []);
+    return buildChoice(name, promptId, challenge.options || []);
   }
 
   if (challenge.type === "number") {
@@ -128,20 +148,24 @@ function buildInput(level, challenge) {
       type: "text",
       inputMode: "decimal",
       id: name,
-      attrs: { placeholder: "A number", autocomplete: "off", maxlength: "40" },
+      attrs: { placeholder: "A number", autocomplete: "off", maxlength: "40", "aria-describedby": promptId },
     });
     return wrapText(input, name);
   }
 
-  const rows = challenge.type === "free_text" ? 3 : 1;
-  const input = el("textarea", {
-    id: name,
-    rows,
-    attrs: {
-      placeholder: challenge.type === "short_text" ? "Your answer" : "Your answer…",
-      maxlength: "2000",
-    },
-  });
+  // A short answer is one line, so Enter checks it; a longer one may need several.
+  const input =
+    challenge.type === "free_text"
+      ? el("textarea", {
+          id: name,
+          rows: 3,
+          attrs: { placeholder: "Your answer…", maxlength: "2000", "aria-describedby": promptId },
+        })
+      : el("input", {
+          type: "text",
+          id: name,
+          attrs: { placeholder: "Your answer", maxlength: "200", autocomplete: "off", "aria-describedby": promptId },
+        });
   return wrapText(input, name);
 }
 
@@ -159,13 +183,13 @@ function wrapText(input, name) {
   };
 }
 
-/** Radio group — a real fieldset, so screen readers announce it as one question. */
-function buildChoice(name, options) {
+/** A radio group named by the question, so it is announced as one question. */
+function buildChoice(name, promptId, options) {
   const inputs = [];
 
   const list = el(
     "div",
-    { className: "choice-list" },
+    { className: "choice-list", attrs: { role: "radiogroup", "aria-labelledby": promptId } },
     options.map((option, index) => {
       const id = `${name}-${option.id}`;
       const input = el("input", {
@@ -195,6 +219,9 @@ function buildChoice(name, options) {
 /* --------------------------------------------------------------- card -- */
 
 function renderChallengeCard(level, challenge, { onAttempt, onHint }) {
+  const name = `q-${level.id}-${challenge.id}-${++serial}`;
+  const promptId = `${name}-prompt`;
+
   if (challenge.solved) {
     return el("div", { className: "challenge-card is-solved" }, [
       el("p", { className: "challenge-prompt", text: challenge.prompt }),
@@ -205,7 +232,7 @@ function renderChallengeCard(level, challenge, { onAttempt, onHint }) {
     ]);
   }
 
-  const input = buildInput(level, challenge);
+  const input = buildInput(name, promptId, challenge);
 
   const feedback = el("p", {
     className: "challenge-feedback",
@@ -279,7 +306,7 @@ function renderChallengeCard(level, challenge, { onAttempt, onHint }) {
   );
 
   return el("div", { className: "challenge-card" }, [
-    el("p", { className: "challenge-prompt", text: challenge.prompt }),
+    el("p", { className: "challenge-prompt", text: challenge.prompt, attrs: { id: promptId } }),
     form,
   ]);
 }

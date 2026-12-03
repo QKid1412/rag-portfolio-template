@@ -2,31 +2,31 @@
 
 Three groups live here, deliberately separate from the RAG core:
   - settings   — global product mode (levels on/off)
-  - structure  — levels, unlock rules, questions
+  - structure  — access tiers ("levels" in the code) and their questions
   - presentation — the site (branding), its owner, and the footer
 """
 
 from __future__ import annotations
 
+import copy
 import re
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-# Unlock rule kinds. Adding one means adding a member here and a resolver in
-# `unlocking.py` — nothing else in the codebase needs to change.
-UnlockType = Literal["always", "challenges", "all_questions", "previous_level"]
+# How a tier is opened.
+#   public     — open to everyone, always (the professional portfolio)
+#   challenge  — opened by answering the tier's own questions
+#   invitation — opened only by an invitation code the owner shared
+AccessType = Literal["public", "challenge", "invitation"]
 
-# How a level behaves once levels are enabled.
-#   public — always open, regardless of the unlock rule (an entry level)
-#   gated  — the unlock rule decides (the normal case)
-#   secret — hidden from the map entirely until its rule is satisfied
-LevelVisibility = Literal["public", "gated", "secret"]
+# The config file's shape. 1 had chained levels with unlock rules; 2 has tiers
+# that carry their own questions. Older files are upgraded on load.
+SCHEMA_VERSION = 2
 
 # Question kinds. Deterministic types are graded without touching an LLM.
 QuestionType = Literal["yes_no", "number", "multiple_choice", "short_text", "free_text"]
 
-THEMES = ("editorial", "minimal", "midnight", "playful", "terminal")
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -109,22 +109,22 @@ class PublicChallenge(BaseModel):
     solved: bool = False
 
 
-class UnlockRule(BaseModel):
-    """How a level becomes available.
-
-    always          — open from the first visit
-    challenges      — `required_correct` answers solved in `level_id`
-    all_questions   — every question in `level_id` solved
-    previous_level  — `level_id` unlocked and all of its questions solved
-    """
-
-    type: UnlockType = "always"
-    level_id: str | None = None
-    required_correct: int = Field(default=1, ge=1, le=50)
-
-
 class Level(BaseModel):
-    """One tier of the portfolio. Names are configuration, never hard-coded."""
+    """One access tier: a named set of documents and how it is opened.
+
+    Called a level in the code and the stored file; the console calls it a
+    tier. Tiers are independent: opening one never requires another. Names
+    are configuration, never hard-coded.
+
+    A challenge tier is opened by its own questions: any `required_correct`
+    of them, or all when `require_all`. Its questions are shown to anyone who
+    chooses to explore it; its documents only once it is open. A challenge
+    tier with no enabled questions stays closed: nobody can open it until the
+    owner writes one.
+
+    Answering a question is an interaction, not proof of identity. Content
+    that must reach only trusted people belongs in an invitation tier.
+    """
 
     id: str = Field(..., min_length=1, max_length=64)
     name: str = Field(..., min_length=1, max_length=80)
@@ -132,20 +132,44 @@ class Level(BaseModel):
     description: str = Field(default="", max_length=600)
     order: int = 0
     accent: str | None = Field(default=None, max_length=32)
-    visibility: LevelVisibility = "gated"
-    # A disabled level is treated as though it does not exist: it is not
+    access: AccessType = "public"
+    # A listed challenge tier is offered to visitors as something to explore;
+    # an unlisted one stays out of sight until it is open. Invitation tiers
+    # are never shown to anyone who can't open them.
+    listed: bool = True
+    required_correct: int = Field(default=1, ge=1, le=50)
+    require_all: bool = False
+    # Access from answering questions lapses after this many days. None keeps
+    # it for as long as the visitor's progress token lives.
+    access_days: int | None = Field(default=None, ge=1, le=3650)
+    # A disabled tier is treated as though it does not exist: it is not
     # listed, its questions are not asked, and — importantly — its documents
     # are not retrievable. Disabling is how you take knowledge offline without
     # deleting it or re-indexing later.
     enabled: bool = True
-    unlock: UnlockRule = Field(default_factory=UnlockRule)
     challenges: list[Challenge] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_old_shape(cls, data: Any) -> Any:
+        """Accept one level in the old shape (visibility + unlock rule).
+
+        Moving questions between levels needs the whole config; that happens
+        in `upgrade_levels`. This only maps the fields, for a single level
+        sent on its own.
+        """
+        if not isinstance(data, dict) or "access" in data:
+            return data
+        if "unlock" not in data and "visibility" not in data:
+            return data
+        upgraded, _ = upgrade_levels([data])
+        return upgraded[0]
 
     @field_validator("name")
     @classmethod
     def _name_not_blank(cls, value: str) -> str:
         if not value.strip():
-            raise ValueError("A level needs a name.")
+            raise ValueError("A tier needs a name.")
         return value
 
     def ordered_challenges(self) -> list[Challenge]:
@@ -153,6 +177,81 @@ class Level(BaseModel):
         return sorted(
             (c for c in self.challenges if c.enabled), key=lambda c: (c.order, c.id)
         )
+
+    def gate_challenges(self) -> list[Challenge]:
+        """The questions that open this tier. Only challenge tiers have them;
+        questions left on other tiers are kept but never asked."""
+        return self.ordered_challenges() if self.access == "challenge" else []
+
+    def required_count(self) -> int:
+        """Correct answers needed to open this tier; 0 when it can't be opened
+        by answering."""
+        gate = self.gate_challenges()
+        if not gate:
+            return 0
+        return len(gate) if self.require_all else min(self.required_correct, len(gate))
+
+
+def upgrade_levels(levels: list[Any]) -> tuple[list[Any], dict[str, list[str]]]:
+    """Convert schema-1 levels (a chain) into schema-2 tiers.
+
+    In schema 1 a level's questions opened the *next* level. In schema 2 a
+    tier carries the questions that open it. So each gated level takes a copy
+    of the questions that used to open it, with the same requirement:
+
+      unlock "always" or visibility "public"   → public tier
+      unlock "challenges" (n of level X)        → challenge tier, X's questions, n required
+      unlock "all_questions" / "previous_level" → challenge tier, X's questions, all required
+      visibility "secret"                       → unlisted
+
+    The chain itself is gone: tiers no longer depend on each other. Questions
+    nothing depended on are kept, switched off, so nothing is lost. Returns
+    the tiers and, for old progress tokens, which tiers inherited each old
+    level's questions.
+    """
+    originals = {
+        level["id"]: copy.deepcopy(level.get("challenges") or [])
+        for level in levels
+        if isinstance(level, dict) and isinstance(level.get("id"), str)
+    }
+    aliases: dict[str, list[str]] = {}
+    upgraded: list[Any] = []
+
+    for level in levels:
+        if not isinstance(level, dict) or "access" in level:
+            upgraded.append(level)
+            continue
+        level = dict(level)
+        rule = level.pop("unlock", None)
+        rule = rule if isinstance(rule, dict) else {}
+        visibility = level.pop("visibility", "gated")
+        kind = rule.get("type", "always")
+        source = rule.get("level_id")
+
+        level["listed"] = visibility != "secret"
+        if visibility == "public" or kind == "always":
+            level["access"] = "public"
+            level["challenges"] = []
+        else:
+            level["access"] = "challenge"
+            level["challenges"] = copy.deepcopy(originals.get(source, [])) if source else []
+            if source in originals:
+                aliases.setdefault(source, []).append(level["id"])
+            if kind == "challenges":
+                level["required_correct"] = rule.get("required_correct", 1)
+            else:
+                level["require_all"] = True
+        upgraded.append(level)
+
+    for level in upgraded:
+        if not isinstance(level, dict) or level.get("id") in aliases:
+            continue
+        kept = {c.get("id") for c in level.get("challenges", []) if isinstance(c, dict)}
+        for challenge in originals.get(level.get("id"), []):
+            if isinstance(challenge, dict) and challenge.get("id") not in kept:
+                level.setdefault("challenges", []).append({**challenge, "enabled": False})
+
+    return upgraded, aliases
 
 
 class ContactLink(BaseModel):
@@ -207,6 +306,43 @@ class Footer(BaseModel):
 
 DEFAULT_SITE_NAME = "My Portfolio"
 
+# How the chosen theme is presented. Each option's first value is its default.
+# Themes declare which of these they support in their skin.json `options`;
+# motion applies to every theme.
+APPEARANCE_CHOICES: dict[str, tuple[str, ...]] = {
+    "density": ("comfortable", "compact"),
+    "width": ("standard", "wide"),
+    "sidebar": ("show", "hide"),
+    "motion": ("subtle", "standard", "off"),
+    "background": ("ambient", "none"),
+}
+
+
+class Appearance(BaseModel):
+    """Presentation presets for the chosen theme.
+
+    Lenient on purpose: a hand-edited or outdated value falls back to the
+    default instead of failing the whole config, so a typo can never take
+    the public site down. The console's API (AppearanceUpdate) is strict.
+    """
+
+    density: str = "comfortable"
+    width: str = "standard"
+    sidebar: str = "show"
+    motion: str = "subtle"
+    background: str = "ambient"
+
+    @model_validator(mode="before")
+    @classmethod
+    def _known_values_only(cls, data: object) -> object:
+        if not isinstance(data, dict):
+            return {}
+        return {
+            key: value if value in choices else choices[0]
+            for key, choices in APPEARANCE_CHOICES.items()
+            for value in [data.get(key, choices[0])]
+        }
+
 
 class Branding(BaseModel):
     """The site: what the portfolio is called and how it looks.
@@ -240,11 +376,15 @@ class Branding(BaseModel):
     # The whole visitor interface: a folder under frontend/skins/. Checked
     # against what is installed when saved; see skins-guide.md.
     skin: str = Field(default="classic", max_length=32)
-    # Let visitors choose a different theme and colours for themselves.
-    allow_visitor_theme: bool = True
-    # The colour palette, for themes that use palettes.
+    # Let visitors pick another of the theme's colour schemes for
+    # themselves. Only the owner ever chooses the theme.
+    allow_visitor_colors: bool = True
+    # The colour scheme: one of the chosen skin's `colors` in its skin.json.
+    # One the skin doesn't offer falls back to the skin's first.
     theme: str = Field(default="editorial", max_length=32)
     accent: str | None = Field(default=None, max_length=32)
+    # Density, width, sidebar, motion, background. See Appearance.
+    appearance: Appearance = Field(default_factory=Appearance)
     heading_font: str | None = Field(default=None, max_length=120)
     body_font: str | None = Field(default=None, max_length=120)
 
@@ -291,6 +431,10 @@ class PortfolioSettings(BaseModel):
 
     levels_enabled: bool = True
     show_sources: bool = True
+    # Written when a schema-1 config is upgraded: old level id → the tiers
+    # that inherited its questions, so answers in an old progress token still
+    # count. Empty for configs created since.
+    legacy_progress: dict[str, list[str]] = Field(default_factory=dict)
 
     @property
     def mode(self) -> str:
@@ -300,6 +444,7 @@ class PortfolioSettings(BaseModel):
 class PortfolioConfig(BaseModel):
     """The complete owner-authored configuration for one portfolio."""
 
+    schema_version: int = SCHEMA_VERSION
     settings: PortfolioSettings = Field(default_factory=PortfolioSettings)
     branding: Branding = Field(default_factory=Branding)
     owner: Owner = Field(default_factory=Owner)
@@ -333,6 +478,34 @@ class PortfolioConfig(BaseModel):
         return next((lv for lv in self.ordered_levels() if lv.id == level_id), None)
 
     def entry_level_id(self) -> str | None:
-        """The level unassigned documents fall back to."""
-        levels = self.ordered_levels()
-        return levels[0].id if levels else None
+        """The tier documents with no tier belong to: the first public one.
+
+        None when there is no public tier, so unassigned documents stay
+        closed rather than defaulting to a gated tier's audience.
+        """
+        return next((lv.id for lv in self.ordered_levels() if lv.access == "public"), None)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _upgrade(cls, data: Any) -> Any:
+        """Bring a schema-1 config (chained levels) up to tiers."""
+        if not isinstance(data, dict):
+            return data
+        levels = data.get("levels")
+        old = isinstance(levels, list) and any(
+            isinstance(level, dict) and "access" not in level
+            and ("unlock" in level or "visibility" in level)
+            for level in levels
+        )
+        if not old:
+            return data
+        data = dict(data)
+        data["levels"], aliases = upgrade_levels(levels)
+        settings = dict(data.get("settings") or {})
+        legacy = dict(settings.get("legacy_progress") or {})
+        for source, tiers in aliases.items():
+            legacy[source] = sorted(set(legacy.get(source, [])) | set(tiers))
+        settings["legacy_progress"] = legacy
+        data["settings"] = settings
+        data["schema_version"] = SCHEMA_VERSION
+        return data

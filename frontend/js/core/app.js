@@ -2,7 +2,7 @@
  * The portfolio without an interface.
  *
  * Everything a visitor can do — ask, answer a challenge, ask for a hint,
- * pick a theme — goes through one `PortfolioApp`. A theme ("skin") only
+ * pick a colour scheme — goes through one `PortfolioApp`. A theme ("skin") only
  * draws: it reads `app.state`, calls these methods, and renders what they
  * return. Progress tokens, the stored conversation, the nudge rule, and the
  * citations switch all live here, so every skin behaves the same way.
@@ -12,20 +12,42 @@
  */
 
 import { api, ApiError, clearProgressToken, loadProgressToken, saveProgressToken } from "./api.js";
-import { Conversation, visitorId } from "./history.js";
-import { chooseSkin } from "./skins.js";
+import { Conversation, forgetLegacyVisitorId } from "./history.js";
+import { chooseColor } from "./colors.js";
 
 /** Wording used when the owner left a line blank in the console. */
 const DEFAULT_COPY = {
   welcome_message: "Ask me anything.",
   chat_placeholder: "Ask a question…",
-  challenge_prompt: "Ready to go deeper?",
-  unlock_message: "New documents are now searchable. Ask something deeper.",
-  locked_message: "Explore the previous level to continue.",
+  challenge_prompt: "Curious for more?",
+  unlock_message: "Its documents are now part of the conversation. Ask about them.",
+  locked_message: "Answer its questions to open it.",
 };
 
-/** Questions asked before a level's challenge is offered unprompted. */
+/** Questions asked before an optional area is suggested unprompted. */
 const NUDGE_AFTER = 3;
+
+/**
+ * An invitation code in the address, `/#invite=CODE`, removed as soon as it
+ * is read so it isn't left in the address bar, bookmarked, or shared on. A
+ * fragment never reaches the server, so the code stays out of its logs.
+ */
+function takeInviteFromUrl() {
+  const match = /(?:^#|&)invite=([^&]+)/.exec(window.location.hash || "");
+  if (!match) return "";
+  const rest = window.location.hash.replace(match[0], "").replace(/^#&?/, "");
+  const clean = window.location.pathname + window.location.search + (rest ? `#${rest}` : "");
+  try {
+    window.history.replaceState(null, "", clean);
+  } catch {
+    /* the code is still used; it just stays visible */
+  }
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
 
 export class PortfolioApp {
   constructor() {
@@ -37,11 +59,27 @@ export class PortfolioApp {
     this._listeners = new Map();
     this._asked = this.conversation.messages.filter((m) => m.role === "user").length;
     this._nudgedFor = null;
+    /**
+     * The outcome of an invitation link this page was opened with:
+     * `{ok: true, label, opened_names}` or `{ok: false, message}`; null when
+     * there was none. Show it once, after `load()`.
+     */
+    this.invitation = null;
+    forgetLegacyVisitorId();
   }
 
   /* ---------------------------------------------------------- loading -- */
 
   async load() {
+    if (!this._watchingInvites) {
+      // An invitation link opened in a tab already showing the site changes
+      // only the fragment; start over so it is read like a fresh visit.
+      this._watchingInvites = true;
+      window.addEventListener("hashchange", () => {
+        if (/(?:^#|&)invite=/.test(window.location.hash)) window.location.reload();
+      });
+    }
+    const invite = takeInviteFromUrl();
     try {
       this._setState(await api.portfolioState(loadProgressToken()));
       this.loadError = null;
@@ -49,6 +87,13 @@ export class PortfolioApp {
       // A token the server no longer accepts shouldn't strand the visitor.
       clearProgressToken();
       this.loadError = error;
+    }
+    if (invite && this.state) {
+      try {
+        this.invitation = { ok: true, ...(await this.redeem(invite)) };
+      } catch (error) {
+        this.invitation = { ok: false, message: error.message };
+      }
     }
     return this.state;
   }
@@ -93,18 +138,41 @@ export class PortfolioApp {
     return this.branding.site_name || "My Portfolio";
   }
 
-  /** Visible levels, in order. Empty in knowledge mode. */
+  /**
+   * Visible tiers ("levels"), in order. Each has `access`: "public" (the
+   * portfolio, always open), "challenge" (optional, opened by answering its
+   * own questions) or "invitation" (listed only for people invited).
+   */
   get levels() {
     return this.state?.levels ?? [];
+  }
+
+  /** The always-open portfolio. */
+  get portfolioTiers() {
+    return this.levels.filter((level) => level.access === "public");
+  }
+
+  /** Optional areas a visitor may choose to explore by answering questions. */
+  get exploreTiers() {
+    return this.levels.filter((level) => level.access === "challenge" && !level.invited);
+  }
+
+  /** Tiers open to this visitor through an invitation. */
+  get invitedTiers() {
+    return this.levels.filter((level) => level.access === "invitation" || level.invited);
   }
 
   level(levelId) {
     return this.levels.find((level) => level.id === levelId) ?? null;
   }
 
-  /** Whether to show levels and progress at all (false in knowledge mode). */
+  /**
+   * Whether to show tiers at all. In knowledge mode the questions are off,
+   * but invited tiers are still worth showing to the people they're for.
+   */
   get showProgression() {
-    return Boolean(this.state?.levels_enabled && this.levels.length);
+    if (this.state?.levels_enabled) return this.levels.length > 1 || this.invitedTiers.length > 0;
+    return this.invitedTiers.length > 0;
   }
 
   /** Whether answers carry citations. Off means the server sends none. */
@@ -139,10 +207,10 @@ export class PortfolioApp {
       .join(" ");
   }
 
-  /** The first unanswered challenge of an unlocked level, or null. */
+  /** The first unanswered question of a closed optional tier, or null. */
   nextChallenge(levelId) {
     const level = this.level(levelId);
-    if (!level?.unlocked) return null;
+    if (!level || level.unlocked || level.access !== "challenge") return null;
     return (level.challenges ?? []).find((challenge) => !challenge.solved) ?? null;
   }
 
@@ -172,9 +240,9 @@ export class PortfolioApp {
    * - sources: [{filename, snippet, level_name}] — empty when citations are off
    * - actions: [{type, label, url, icon}] — links the owner configured
    * - state:   "answered" | "unknown" | "locked" | "empty" | "greeting" | ...
-   * - offer:   {level, challenge, lockedName} — the question that opens the
-   *            locked answer, to show right here; or null
-   * - nudge:   a level whose challenge to suggest; or null
+   * - offer:   {level, challenge, lockedName} — a question from the closed
+   *            optional tier that holds the answer, to show right here; or null
+   * - nudge:   a closed optional tier to suggest exploring; or null
    * Rejects with an Error whose message is fit to show the visitor.
    */
   async ask(question) {
@@ -189,7 +257,6 @@ export class PortfolioApp {
       result = await api.ask(text, {
         token: loadProgressToken(),
         history: this.conversation.context(),
-        visitorId: visitorId(),
       });
     } catch (error) {
       if (error.status === 429) {
@@ -219,18 +286,17 @@ export class PortfolioApp {
     if (result.state !== "locked" || !result.challenge_level_id) return null;
     const challenge = this.nextChallenge(result.challenge_level_id);
     if (!challenge) return null;
-    const lockedName =
-      this.levels.find((level) => !level.unlocked && result.answer.includes(level.name))
-        ?.name ?? "";
-    return { level: this.level(result.challenge_level_id), challenge, lockedName };
+    const level = this.level(result.challenge_level_id);
+    return { level, challenge, lockedName: level.name };
   }
 
+  /** Suggest an optional area once, after a few questions. Never a nag. */
   _nudge(skipLevelId) {
-    if (!this.showProgression || this._asked < NUDGE_AFTER) return null;
-    const level = this.levels.find(
-      (item) => item.unlocked && item.challenge_count > item.solved_count
+    if (!this.state?.levels_enabled || this._asked < NUDGE_AFTER || this._nudgedFor) return null;
+    const level = this.exploreTiers.find(
+      (item) => !item.unlocked && item.challenges?.length && item.id !== skipLevelId
     );
-    if (!level || level.id === skipLevelId || level.id === this._nudgedFor) return null;
+    if (!level) return null;
     this._nudgedFor = level.id;
     return level;
   }
@@ -251,7 +317,7 @@ export class PortfolioApp {
       const names = result.newly_unlocked_names ?? [];
       if (names.length) {
         // Kept in the transcript, so a returning visitor sees how they got here.
-        this.conversation.add("system", `${names.join(" and ")} unlocked.`);
+        this.conversation.add("system", `${names.join(" and ")} opened.`);
       }
     }
     return { ...result, newly_unlocked_names: result.newly_unlocked_names ?? [] };
@@ -262,23 +328,51 @@ export class PortfolioApp {
     return api.challengeHint(levelId, challengeId, loadProgressToken());
   }
 
-  /* ------------------------------------------------------------ looks -- */
+  /* ------------------------------------------------------ invitations -- */
 
   /**
-   * The installed themes and the visitor's choice.
-   *   list      — [{id, name, description, palettes}]
-   *   current   — the skin showing now
-   *   canSwitch — whether the owner lets visitors choose
-   *   choose(id) — save the visitor's choice and reload into it
+   * Use an invitation code. Resolves to `{label, opened_names}`; on success
+   * the state is refreshed and "state" fires. Rejects with a message fit to
+   * show: unknown, revoked and expired codes all read the same.
    */
-  get skins() {
+  async redeem(code) {
+    const text = String(code ?? "").trim();
+    if (!text) throw new ApiError("Enter the invitation code.", 400);
+    let result;
+    try {
+      result = await api.redeemInvitation(text, loadProgressToken());
+    } catch (error) {
+      if (error.status === 429) {
+        throw new ApiError("That's too many tries for now. Wait a minute and try again.", 429);
+      }
+      throw error;
+    }
+    saveProgressToken(result.progress_token);
+    this._setState(await api.portfolioState(result.progress_token));
+    return { label: result.label, opened_names: result.opened_names ?? [] };
+  }
+
+  /* ----------------------------------------------------------- colours -- */
+
+  /**
+   * The colour schemes of the theme showing now. Only the owner chooses
+   * the theme; a visitor may pick a colour scheme when `canChange`.
+   *   list      — [{id, name, swatch, background, text}], default first
+   *   current   — the scheme showing now (`<html data-theme>`)
+   *   default   — the owner's scheme
+   *   canChange — whether this visitor may pick another
+   *   choose(id) — switch now and remember it in this browser
+   */
+  get colors() {
     const data = document.documentElement.dataset;
+    const skin = (this.state?.skins ?? []).find((item) => item.id === data.skin);
+    const list = skin?.colors ?? [];
     return {
-      list: this.state?.skins ?? [],
-      current: data.skin,
-      default: data.skinDefault,
-      canSwitch: data.skinSwitch === "true",
-      choose: (id) => chooseSkin(id),
+      list,
+      current: data.theme || "",
+      default: data.themeDefault || "",
+      canChange: data.colorChoice === "true" && list.length > 1,
+      choose: (id) => chooseColor(id),
     };
   }
 }

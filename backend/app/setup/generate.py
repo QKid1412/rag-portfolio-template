@@ -27,40 +27,37 @@ from app.setup.models import (
     PortfolioDraft,
 )
 
-# The level skeleton a draft is built on. Names are the wizard's suggestion —
+# The tier skeleton a draft is built on. Names are the wizard's suggestion —
 # the owner renames them during review, and nothing keys off these strings.
+# The professional portfolio is public; only the personal side is optional.
 LEVEL_TEMPLATE = [
     {
         "key": "intro",
         "name": "The Surface",
         "subtitle": "Introduction",
         "description": "The short version: who this is and what they do.",
-        "visibility": "public",
-        "unlock_type": "always",
+        "access": "public",
     },
     {
         "key": "work",
         "name": "The Work",
         "subtitle": "Experience",
         "description": "Roles held, systems built, and what was delivered.",
-        "visibility": "gated",
-        "unlock_type": "challenges",
+        "access": "public",
     },
     {
         "key": "craft",
         "name": "The Craft",
         "subtitle": "Technical depth",
         "description": "Projects, decisions, and the reasoning behind them.",
-        "visibility": "gated",
-        "unlock_type": "challenges",
+        "access": "public",
     },
     {
         "key": "backstage",
-        "name": "Behind the Scenes",
-        "subtitle": "Hidden",
-        "description": "The things that never fit on a CV.",
-        "visibility": "gated",
-        "unlock_type": "previous_level",
+        "name": "Beyond work",
+        "subtitle": "Explore more",
+        "description": "Optional: the things that never fit on a CV.",
+        "access": "challenge",
     },
 ]
 
@@ -288,25 +285,21 @@ def _count_roles(text: str) -> int:
     return sum(1 for line in text.split("\n") if _ROLE_LINE.search(line))
 
 
-def _placeholder_questions(level_keys: set[str]) -> list[DraftQuestion]:
-    """Blank prompts for levels the heuristics couldn't cover.
+def _placeholder_question(level_key: str) -> DraftQuestion:
+    """A blank prompt for an optional tier the heuristics couldn't cover.
 
     Shipped with `include=False` so nothing half-written reaches the live
-    portfolio; they exist to give the owner a starting point in the editor.
+    portfolio; it exists to give the owner a starting point in the editor.
     """
-    return [
-        DraftQuestion(
-            key=f"{key}-draft",
-            level_key=key,
-            type="short_text",
-            prompt="",
-            expected="",
-            hint="",
-            include=False,
-        )
-        for key in ("intro", "work", "craft")
-        if key in level_keys
-    ]
+    return DraftQuestion(
+        key=f"{level_key}-draft",
+        level_key=level_key,
+        type="short_text",
+        prompt="",
+        expected="",
+        hint="",
+        include=False,
+    )
 
 
 # ------------------------------------------------------------- assembly ---
@@ -336,33 +329,22 @@ def build_draft(
             "Profile & theme."
         )
 
-    # -- levels: keep only those that received content --------------------
-    levels: list[DraftLevel] = []
-    previous_key: str | None = None
-    for order, template in enumerate(LEVEL_TEMPLATE, start=1):
-        key = template["key"]
-        if key not in used_buckets:
-            continue
-        levels.append(
-            DraftLevel(
-                key=key,
-                name=template["name"],
-                subtitle=template["subtitle"],
-                description=template["description"],
-                order=order,
-                visibility=template["visibility"],
-                unlock_type=template["unlock_type"] if previous_key else "always",
-                unlock_from=previous_key,
-                required_correct=2,
-            )
+    # -- tiers: keep only those that received content ---------------------
+    levels: list[DraftLevel] = [
+        DraftLevel(
+            key=template["key"],
+            name=template["name"],
+            subtitle=template["subtitle"],
+            description=template["description"],
+            order=order,
+            access=template["access"],
         )
-        previous_key = key
-
-    # The first level must always be a way in, whatever it ended up being.
-    if levels:
-        levels[0].visibility = "public"
-        levels[0].unlock_type = "always"
-        levels[0].unlock_from = None
+        for order, template in enumerate(LEVEL_TEMPLATE, start=1)
+        if template["key"] in used_buckets
+    ]
+    # A visitor must always have something to read.
+    if levels and not any(level.access == "public" for level in levels):
+        levels[0].access = "public"
 
     # -- documents ---------------------------------------------------------
     documents: list[DraftDocument] = []
@@ -384,12 +366,16 @@ def build_draft(
         )
 
     # -- questions ---------------------------------------------------------
-    level_keys = {level.key for level in levels}
-    questions = _heuristic_questions(sections)
+    # Only an optional tier asks questions, and a visitor has to be able to
+    # answer them before opening it, so they are written from the public
+    # tiers' material and then attached to the optional tier.
+    public_keys = {level.key for level in levels if level.access == "public"}
+    gate = next((level for level in levels if level.access == "challenge"), None)
+    questions = [q for q in _heuristic_questions(sections) if q.level_key in public_keys]
     generated_by = "heuristic"
 
-    if use_llm and _can_generate(provider):
-        llm_questions, llm_warning = _llm_questions(provider, documents, level_keys)
+    if gate and use_llm and _can_generate(provider):
+        llm_questions, llm_warning = _llm_questions(provider, documents, public_keys)
         if llm_questions:
             # Prefer generated questions, but keep heuristic ones whose answers
             # came from counted facts — those are more reliably correct.
@@ -399,21 +385,20 @@ def build_draft(
         if llm_warning:
             warnings.append(llm_warning)
 
-    questions = [q for q in questions if q.level_key in level_keys]
-    covered = {q.level_key for q in questions if q.include}
-    questions += [q for q in _placeholder_questions(level_keys) if q.level_key not in covered]
-
-    uncovered = [
-        level.name
-        for level in levels
-        if level.key not in covered and level.unlock_type != "always"
-    ]
-    if uncovered:
-        warnings.append(
-            "No questions were generated for: "
-            + ", ".join(uncovered)
-            + ". Those levels will stay open until you add some."
-        )
+    if gate is None:
+        questions = []
+    else:
+        questions = [
+            q.model_copy(update={"level_key": gate.key})
+            for q in questions
+            if q.level_key in public_keys
+        ]
+        if not any(q.include for q in questions):
+            questions.append(_placeholder_question(gate.key))
+            warnings.append(
+                f"No questions were written for “{gate.name}”, so it stays closed "
+                "until you add some in Access tiers."
+            )
 
     # -- identity ----------------------------------------------------------
     identity = _build_identity(name, site_name, sections, provider, use_llm)

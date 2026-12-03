@@ -23,9 +23,14 @@ LEVELS = [
 class FakeVectors:
     def __init__(self):
         self.deleted: list[str] = []
+        self.present: set[str] = set()
 
     def delete_document(self, document_id):
         self.deleted.append(document_id)
+        self.present.discard(document_id)
+
+    def chunks_per_document(self):
+        return {document_id: 1 for document_id in self.present}
 
 
 class FakeIngestion:
@@ -42,6 +47,7 @@ class FakeIngestion:
         if original_name == self.fail_on:
             raise ValueError("No readable text found in the uploaded document.")
         self.indexed.append(original_name)
+        self.vector_store.present.add(document_id)
         return self.registry.add(
             document_id=document_id,
             filename=original_name,
@@ -126,6 +132,21 @@ def test_a_restart_with_nothing_changed_indexes_nothing(folders):
 
     assert result.unchanged == 1 and not result.added and not result.updated
     assert ingestion.indexed == []
+    assert len(ingestion.registry.list_documents()) == 1
+
+
+def test_an_unchanged_file_whose_vectors_are_gone_is_indexed_again(folders):
+    """A database keeps the record across a wiped disk; the index doesn't."""
+    content, uploads = folders
+    write(content / "about.md", "# About")
+    ingestion = FakeIngestion(uploads)
+    sync_content(ingestion, content, LEVELS)
+    ingestion.indexed.clear()
+    ingestion.vector_store.present.clear()  # the restart lost the index
+
+    result = sync_content(ingestion, content, LEVELS)
+
+    assert result.updated == ["about.md"] and ingestion.indexed == ["about.md"]
     assert len(ingestion.registry.list_documents()) == 1
 
 

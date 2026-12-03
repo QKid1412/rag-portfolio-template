@@ -19,7 +19,7 @@ export async function renderOverview(mount, { goTo }) {
   const warnings = [];
   if (!overview.levels_enabled) {
     warnings.push({
-      text: "Knowledge mode is on: every document is searchable and progression is hidden. Level configuration is preserved.",
+      text: "Knowledge mode is on: questions are switched off and optional tiers are open to everyone. Invitation tiers still need an invitation. Tier configuration is preserved.",
       action: ["Product mode", "settings"],
     });
   }
@@ -31,14 +31,30 @@ export async function renderOverview(mount, { goTo }) {
   }
   if (overview.unassigned_documents) {
     warnings.push({
-      text: `${overview.unassigned_documents} document(s) aren't assigned to a level, so they fall back to the first one.`,
+      text: `${overview.unassigned_documents} document(s) have no tier. Those without one belong to the first public tier; those whose tier was deleted stay closed until you move them.`,
       action: ["Documents", "documents"],
     });
   }
-  if (overview.levels_enabled && levels.length > 1 && !overview.challenges) {
+  const closedForGood = levels.filter(
+    (level) =>
+      level.enabled !== false &&
+      level.access === "challenge" &&
+      !(level.challenges || []).some((question) => question.enabled !== false)
+  );
+  if (overview.levels_enabled && closedForGood.length) {
     warnings.push({
-      text: "No challenge questions are configured, so every level is open from the start. Add questions to turn on progression.",
-      action: ["Levels", "levels"],
+      text: `${closedForGood.map((level) => `“${level.name}”`).join(", ")} ${
+        closedForGood.length === 1 ? "is" : "are"
+      } optional but ${closedForGood.length === 1 ? "has" : "have"} no questions, so nobody can open ${
+        closedForGood.length === 1 ? "it" : "them"
+      } yet.`,
+      action: ["Access tiers", "levels"],
+    });
+  }
+  if (!levels.some((level) => level.access === "public" && level.enabled !== false) && levels.length) {
+    warnings.push({
+      text: "There's no public tier, so a new visitor can't read anything.",
+      action: ["Access tiers", "levels"],
     });
   }
   if (ai.reindex_required) {
@@ -65,7 +81,7 @@ export async function renderOverview(mount, { goTo }) {
     el("div", { className: "stat-grid" }, [
       stat(overview.documents, "Documents"),
       stat(overview.total_chunks, "Searchable chunks"),
-      stat(overview.levels, "Levels"),
+      stat(overview.levels, "Tiers"),
       stat(overview.challenges, "Questions"),
       stat(overview.contacts, "Contacts"),
       stat(overview.questions_total, "Visitor questions"),
@@ -76,7 +92,7 @@ export async function renderOverview(mount, { goTo }) {
         el("span", { className: "status-label", text: "Product mode" }),
         el("span", {
           className: `pill ${overview.levels_enabled ? "pill-ok" : "pill-warn"}`,
-          text: overview.levels_enabled ? "Portfolio · levels enforced" : "Knowledge · all open",
+          text: overview.levels_enabled ? "Portfolio · tiers enforced" : "Knowledge · questions off",
         }),
       ]),
     ]),
@@ -106,11 +122,11 @@ export async function renderOverview(mount, { goTo }) {
         )
       : el("div", { className: "notice" }, [
           icon("checkCircle"),
-          el("p", { text: "Everything is configured. Visitors can explore and unlock." }),
+          el("p", { text: "Everything is configured." }),
         ]),
 
     el("div", { className: "card" }, [
-      el("p", { className: "eyebrow", text: "Progression structure" }),
+      el("p", { className: "eyebrow", text: "Access tiers" }),
       levels.length
         ? el(
             "div",
@@ -121,15 +137,11 @@ export async function renderOverview(mount, { goTo }) {
                   el("span", { className: "eyebrow", text: String(index + 1).padStart(2, "0") }),
                   ` ${level.name}`,
                 ]),
-                el("span", { className: "status-value", text: describeUnlock(level, levels) }),
-                el("span", {
-                  className: "pill pill-off",
-                  text: `${level.challenges.length} question${level.challenges.length === 1 ? "" : "s"}`,
-                }),
+                el("span", { className: "status-value", text: describeAccess(level) }),
               ])
             )
           )
-        : el("p", { className: "small muted", text: "No levels configured." }),
+        : el("p", { className: "small muted", text: "No tiers configured: everything is public." }),
     ]),
 
     el("div", { className: "card" }, [
@@ -137,16 +149,13 @@ export async function renderOverview(mount, { goTo }) {
       el("div", { style: "margin-top:.75rem" }, [
         el("div", { className: "status-row" }, [
           el("span", { className: "status-label", text: "Answering with" }),
-          el("span", {
-            className: `pill ${ai.effective_provider === "openai" ? "pill-ok" : "pill-warn"}`,
-            text: ai.effective_provider === "openai" ? `OpenAI · ${ai.model}` : "Local processor",
-          }),
+          answeringPill(ai),
         ]),
         el("div", { className: "status-row" }, [
-          el("span", { className: "status-label", text: "API key" }),
+          el("span", { className: "status-label", text: "API keys" }),
           el("span", {
-            className: `pill ${ai.api_key_configured ? "pill-ok" : "pill-off"}`,
-            text: ai.api_key_configured ? "configured" : "not set",
+            className: `pill ${configuredCount(ai) ? "pill-ok" : "pill-off"}`,
+            text: configuredCount(ai) ? configuredLabels(ai) : "not set",
           }),
         ]),
         el("div", { className: "status-row" }, [
@@ -165,15 +174,37 @@ export async function renderOverview(mount, { goTo }) {
   );
 }
 
-function describeUnlock(level, levels) {
-  const source = levels.find((item) => item.id === level.unlock.level_id);
-  if (level.unlock.type === "always") return "open from the start";
-  if (!source) return "open from the start";
-  // The server opens a level whose source has nothing to prove, so say so
-  // rather than describe a gate that isn't there.
-  if (!source.challenges?.length) return `open — ${source.name} has no questions yet`;
-  if (level.unlock.type === "challenges") {
-    return `${level.unlock.required_correct} correct in ${source.name}`;
-  }
-  return `complete ${source.name}`;
+/** One line on who can open a tier, matching what the server enforces. */
+/** Which provider answers, and its model. Labels come from the server. */
+function answeringPill(ai) {
+  const id = ai.active_provider || ai.effective_provider;
+  const active = (ai.providers || []).find((p) => p.id === id);
+  return el("span", {
+    className: `pill ${active ? "pill-ok" : "pill-warn"}`,
+    text: active ? `${active.label} · ${active.model}` : "Local processor",
+  });
+}
+
+function configuredCount(ai) {
+  return (ai.providers || []).filter((p) => p.configured).length;
+}
+
+function configuredLabels(ai) {
+  return (ai.providers || [])
+    .filter((p) => p.configured)
+    .map((p) => p.label)
+    .join(", ");
+}
+
+function describeAccess(level) {
+  if (level.enabled === false) return "disabled · its documents are offline";
+  if (level.access === "public") return "public · open to everyone";
+  if (level.access === "invitation") return "invitation only";
+  const total = (level.challenges || []).filter((q) => q.enabled !== false).length;
+  if (!total) return "optional · no questions yet, so closed";
+  const needed = level.require_all ? total : Math.min(level.required_correct || 1, total);
+  const parts = [`optional · ${needed} of ${total} answers`];
+  if (level.access_days) parts.push(`${level.access_days} days`);
+  if (level.listed === false) parts.push("unlisted");
+  return parts.join(" · ");
 }

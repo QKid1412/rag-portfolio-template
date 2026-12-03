@@ -2,9 +2,20 @@
 
 Guests have no account, and their progress lives in browser storage — so the
 browser cannot be trusted to say what it has unlocked. Instead the server
-issues an HMAC-signed token listing only the challenge IDs the visitor has
-actually solved. The browser stores and replays it; the signature makes it
-unforgeable, and unlocked levels are re-derived server-side on every request.
+issues an HMAC-signed token listing what the visitor has actually proven:
+
+  v    token format (2; tokens without it are format 1 and still accepted)
+  s    solved question ids, by tier
+  iat  when the token was first issued
+  vid  a random visitor id the server chose (never one the browser picks)
+  inv  invitation ids the visitor redeemed
+  g    when each challenge tier opened, for tiers whose access lapses
+
+The browser stores and replays it; the signature makes it unforgeable, and
+open tiers are re-derived server-side on every request, so a revoked
+invitation stops working even though its id is still in the token.
+
+This is the one visitor identity in the app: there is no second cookie or id.
 
 A missing, malformed, expired, or tampered token degrades to "no progress",
 never to "full access".
@@ -16,6 +27,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import time
 from dataclasses import dataclass, field
@@ -56,17 +68,26 @@ def _load_secret() -> str:
     return _secret_cache
 
 
-def reset_secret_cache() -> None:
-    global _secret_cache
-    _secret_cache = None
+TOKEN_VERSION = 2
+# Bounds on what a token may carry, so a token can't grow without limit.
+MAX_INVITATIONS = 20
+VISITOR_ID = re.compile(r"^[A-Za-z0-9_-]{8,32}$")
+
+
+def new_visitor_id() -> str:
+    return secrets.token_urlsafe(12)
 
 
 @dataclass
 class Progress:
-    """What a visitor has proven. Unlocked levels are derived from this."""
+    """What a visitor has proven. Open tiers are derived from this."""
 
     solved: dict[str, list[str]] = field(default_factory=dict)
     issued_at: int = 0
+    visitor_id: str = ""
+    invitations: list[str] = field(default_factory=list)
+    # tier id -> unix time it opened
+    granted: dict[str, int] = field(default_factory=dict)
 
     def mark_solved(self, level_id: str, challenge_id: str) -> None:
         entries = self.solved.setdefault(level_id, [])
@@ -75,6 +96,18 @@ class Progress:
 
     def total_solved(self) -> int:
         return sum(len(ids) for ids in self.solved.values())
+
+    def add_invitation(self, invitation_id: str) -> None:
+        if invitation_id in self.invitations:
+            return
+        self.invitations.append(invitation_id)
+        # Oldest first out; a visitor juggling this many is an edge case.
+        del self.invitations[:-MAX_INVITATIONS]
+
+    def ensure_visitor_id(self) -> str:
+        if not self.visitor_id:
+            self.visitor_id = new_visitor_id()
+        return self.visitor_id
 
 
 def _b64encode(raw: bytes) -> str:
@@ -95,9 +128,16 @@ def _sign(payload: str) -> str:
 def encode(progress: Progress) -> str:
     """Serialize progress into a signed `<payload>.<signature>` token."""
     body = {
+        "v": TOKEN_VERSION,
         "s": {k: sorted(set(v)) for k, v in progress.solved.items() if v},
         "iat": progress.issued_at or int(time.time()),
+        "vid": progress.ensure_visitor_id(),
     }
+    if progress.invitations:
+        body["inv"] = progress.invitations[-MAX_INVITATIONS:]
+    granted = {k: int(v) for k, v in progress.granted.items() if v}
+    if granted:
+        body["g"] = granted
     payload = _b64encode(json.dumps(body, separators=(",", ":")).encode("utf-8"))
     return f"{payload}.{_sign(payload)}"
 
@@ -136,4 +176,20 @@ def decode(token: str | None) -> Progress:
         if isinstance(level_id, str) and isinstance(challenge_ids, list):
             solved[level_id] = [c for c in challenge_ids if isinstance(c, str)]
 
-    return Progress(solved=solved, issued_at=issued_at or int(time.time()))
+    # Format 1 tokens carry only "s" and "iat"; everything below is optional.
+    vid = body.get("vid")
+    raw_inv = body.get("inv")
+    raw_granted = body.get("g")
+    return Progress(
+        solved=solved,
+        issued_at=issued_at or int(time.time()),
+        visitor_id=vid if isinstance(vid, str) and VISITOR_ID.match(vid) else "",
+        invitations=[
+            i for i in raw_inv if isinstance(i, str) and 0 < len(i) <= 64
+        ][-MAX_INVITATIONS:] if isinstance(raw_inv, list) else [],
+        granted={
+            k: int(v)
+            for k, v in raw_granted.items()
+            if isinstance(k, str) and isinstance(v, (int, float))
+        } if isinstance(raw_granted, dict) else {},
+    )

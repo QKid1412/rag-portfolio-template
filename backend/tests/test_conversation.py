@@ -18,7 +18,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.llm.base import Answer, Passage  # noqa: E402
+from app.llm.base import Answer  # noqa: E402
 from app.portfolio import resources as resource_service  # noqa: E402
 from app.portfolio.models import (  # noqa: E402
     Branding,
@@ -29,7 +29,6 @@ from app.portfolio.models import (  # noqa: E402
     Owner,
     PortfolioConfig,
     PortfolioSettings,
-    UnlockRule,
 )
 from app.portfolio.progress import Progress  # noqa: E402
 from app.rag.access import build_policy  # noqa: E402
@@ -72,12 +71,8 @@ class StubRegistry:
     def __init__(self, documents: dict[str, str | None]) -> None:
         self.documents = documents
 
-    def documents_for_levels(self, level_ids, fallback_level_id):
-        return [
-            doc_id
-            for doc_id, level_id in self.documents.items()
-            if (level_id or fallback_level_id) in level_ids
-        ]
+    def list_documents(self):
+        return [{"id": d, "level_id": lv} for d, lv in self.documents.items()]
 
 
 def hit(text: str, document_id: str = "doc1", score: float = 0.62) -> dict:
@@ -101,23 +96,15 @@ def build_config(contacts: list[ContactLink] | None = None) -> PortfolioConfig:
         owner=Owner(name="Ada", headline="Systems engineer"),
         footer=Footer(contacts=contacts or []),
         levels=[
-            Level(
-                id="one",
-                name="One",
-                order=1,
-                visibility="public",
-                unlock=UnlockRule(type="always"),
-                challenges=[
-                    Challenge(id="q1", type="yes_no", prompt="Yes?", expected="yes")
-                ],
-            ),
+            Level(id="one", name="One", order=1, access="public"),
             Level(
                 id="two",
                 name="Two",
                 order=2,
-                unlock=UnlockRule(
-                    type="challenges", level_id="one", required_correct=1
-                ),
+                access="challenge",
+                challenges=[
+                    Challenge(id="q1", type="yes_no", prompt="Yes?", expected="yes")
+                ],
             ),
         ],
     )
@@ -288,9 +275,9 @@ def test_a_question_answered_only_by_locked_knowledge_offers_the_challenge():
         registry_docs(doc1="one", doc2="two"),
     )
     assert reply.state == "locked"
-    # The challenge offered belongs to the level the visitor already has —
-    # "two" is locked, and its own questions are never sent to a guest.
-    assert reply.challenge_level_id == "one"
+    # The questions offered are the closed tier's own: they are its way in,
+    # and say nothing about its documents.
+    assert reply.challenge_level_id == "two"
     # Knowing a locked level is relevant must not leak a word of what is in it.
     assert reply.sources == []
     assert "checkout" not in reply.answer.lower()

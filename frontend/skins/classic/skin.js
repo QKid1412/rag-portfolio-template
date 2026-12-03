@@ -1,8 +1,9 @@
 /**
  * Classic: a chat with a knowledge rail. The reference skin.
  *
- * Layout: masthead (identity, look switcher, archive button on mobile), a
- * rail of levels beside the conversation, a composer, and a slim footer.
+ * Layout: masthead (identity, colour menu, contents button on mobile), a
+ * rail beside the conversation — the portfolio, optional areas to explore,
+ * anything the visitor was invited to — a composer, and a slim footer.
  * Everything it knows comes from `app` (see /static/js/core/app.js); the
  * other files in this folder are its parts.
  *
@@ -11,7 +12,7 @@
  * doesn't need.
  */
 
-import { announce, applyConfiguredTheme, createThemePicker, el, icon } from "/static/js/core/kit.js";
+import { announce, applyAccent, createThemePicker, el, icon } from "/static/js/core/kit.js";
 import { renderInlineChallenge, renderLevelPanel } from "./challenges.js";
 import { renderFooter } from "./footer.js";
 import { Rail } from "./rail.js";
@@ -25,7 +26,7 @@ export function mount(root, app) {
   const thread = new Thread(dom.thread, dom.threadInner);
   const sheet = new Sheet();
   const railSheet = new Sheet();
-  const rail = new Rail(dom.rail, openLevel);
+  const rail = new Rail(dom.rail, openLevel, openInvite);
   let openLevelId = null;
 
   const handlers = {
@@ -59,9 +60,8 @@ export function mount(root, app) {
 
   function render() {
     const { branding } = app;
-    applyConfiguredTheme(branding.theme, branding.accent, {
-      allowVisitor: branding.allow_visitor_theme !== false,
-    });
+    // Set by the server: the saved accent, or the console preview's.
+    applyAccent(document.documentElement.dataset.accent);
     renderIdentity();
     renderFooter(dom.footer, app.footer, branding, app.owner);
     dom.input.placeholder = app.copy("chat_placeholder");
@@ -70,10 +70,7 @@ export function mount(root, app) {
     const showProgression = app.showProgression;
     dom.shell.dataset.mode = showProgression ? "portfolio" : "knowledge";
     dom.railTrigger.hidden = !showProgression;
-    if (showProgression) {
-      rail.render(app.state);
-      dom.railBadge.textContent = `${app.state.unlocked_count}/${app.state.total_levels}`;
-    }
+    if (showProgression) rail.render(app.state);
 
     if (railSheet.isOpen && showProgression) railSheet.setContent(buildRailSheetContent());
     if (sheet.isOpen && openLevelId) {
@@ -86,10 +83,17 @@ export function mount(root, app) {
 
   function buildRailSheetContent() {
     const container = el("div", { className: "rail rail-in-sheet" });
-    const sheetRail = new Rail(container, (level) => {
-      railSheet.close();
-      openLevel(level);
-    });
+    const sheetRail = new Rail(
+      container,
+      (level) => {
+        railSheet.close();
+        openLevel(level);
+      },
+      () => {
+        railSheet.close();
+        openInvite();
+      }
+    );
     sheetRail.setActive(rail.activeId);
     sheetRail.render(app.state);
     return container;
@@ -102,6 +106,60 @@ export function mount(root, app) {
     rail.setActive(level.id);
     rail.render(app.state);
     sheet.open(level.name, renderLevelPanel(level, { ...handlers, copy: app.branding }));
+  }
+
+  /** The invitation-code form, in the same sheet the tiers open in. */
+  function openInvite() {
+    openLevelId = null;
+    const input = el("input", {
+      id: "invite-code",
+      attrs: { autocomplete: "off", autocapitalize: "characters", spellcheck: "false", maxlength: "128" },
+    });
+    const status = el("p", { className: "small challenge-feedback", attrs: { role: "status" } });
+    const submit = el("button", { type: "submit", className: "btn btn-primary" }, ["Use code"]);
+    const form = el("form", { className: "invite-form" }, [
+      el("p", {
+        className: "muted",
+        text: "If you were given an invitation code, enter it here. It opens what was shared with you.",
+      }),
+      el("label", { attrs: { for: "invite-code" }, text: "Invitation code" }),
+      input,
+      submit,
+      status,
+    ]);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      submit.disabled = true;
+      status.textContent = "";
+      status.classList.remove("is-wrong");
+      try {
+        const result = await app.redeem(input.value);
+        sheet.close();
+        showInvitation({ ok: true, ...result });
+      } catch (error) {
+        status.textContent = error.message;
+        status.classList.add("is-wrong");
+        input.focus();
+      } finally {
+        submit.disabled = false;
+      }
+    });
+    sheet.open("Have an invitation?", form);
+    input.focus();
+  }
+
+  function showInvitation(outcome) {
+    if (!outcome) return;
+    if (!outcome.ok) {
+      thread.addError(outcome.message);
+      return;
+    }
+    const names = outcome.opened_names;
+    thread.addUnlock(
+      names.length ? names : [outcome.label],
+      app.branding,
+      names.length ? null : "Invitation accepted"
+    );
   }
 
   async function attempt(level, challenge, answer) {
@@ -198,7 +256,7 @@ export function mount(root, app) {
 
   wireComposer();
   dom.railTrigger.addEventListener("click", () => {
-    railSheet.open("The archive", buildRailSheetContent());
+    railSheet.open("Contents", buildRailSheetContent());
   });
 
   if (!app.state) {
@@ -207,17 +265,10 @@ export function mount(root, app) {
     return;
   }
 
-  // The look switcher: colours always (unless the owner fixed them), themes
-  // when more than one is installed.
-  if (app.branding.allow_visitor_theme !== false) {
-    const skins = app.skins;
-    dom.masthead.prepend(
-      createThemePicker({
-        skins: skins.canSwitch ? skins.list : [],
-        currentSkin: skins.current,
-        onSkin: skins.choose,
-      })
-    );
+  // Colours only: the theme itself is the owner's choice.
+  const colors = app.colors;
+  if (colors.canChange) {
+    dom.masthead.prepend(createThemePicker({ colors: colors.list, onChoose: colors.choose }));
   }
 
   render();
@@ -242,12 +293,15 @@ export function mount(root, app) {
     thread.restore(app.history, {
       onClear: () => {
         app.clearHistory();
-        // Unlocked levels live in the signed token, so starting over keeps them.
+        // Open tiers live in the signed token, so starting over keeps them.
         window.location.reload();
       },
     });
     announce("Your previous conversation was restored.");
   }
+
+  // An invitation link this page was opened with.
+  showInvitation(app.invitation);
 }
 
 /** The static frame: masthead, rail, conversation, composer, footer. */
@@ -255,18 +309,18 @@ function buildShell() {
   const avatar = el("div", { className: "avatar avatar-fallback", attrs: { "aria-hidden": "true" }, text: "·" });
   const name = el("div", { className: "identity-name" });
   const tagline = el("div", { className: "identity-tagline", hidden: true });
-  const railBadge = el("span", { className: "rail-trigger-badge", text: "0/0" });
+  const railBadge = el("span", { className: "rail-trigger-badge", text: "Contents" });
   const railTrigger = el(
     "button",
     {
       type: "button",
       className: "btn btn-ghost rail-trigger",
-      attrs: { "aria-label": "Open the knowledge archive" },
+      attrs: { "aria-label": "Open the contents" },
     },
     [icon("layers"), railBadge]
   );
   const masthead = el("div", { className: "masthead-actions" }, [railTrigger]);
-  const rail = el("aside", { className: "rail", attrs: { "aria-label": "Knowledge levels and progress" } });
+  const rail = el("aside", { className: "rail", attrs: { "aria-label": "Contents" } });
   const threadInner = el("div", { className: "thread-inner", attrs: { "aria-live": "polite" } });
   const thread = el("div", { className: "thread", attrs: { tabindex: "-1" } }, [threadInner]);
   const input = el("textarea", {

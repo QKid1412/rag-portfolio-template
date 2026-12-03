@@ -30,7 +30,6 @@ from app.portfolio.models import (  # noqa: E402
     Owner,
     PortfolioConfig,
     PortfolioSettings,
-    UnlockRule,
 )
 from app.portfolio.progress import Progress  # noqa: E402
 from app.rag.access import build_policy  # noqa: E402
@@ -46,8 +45,8 @@ class Registry:
     def __init__(self, documents: dict[str, str]) -> None:
         self.documents = documents
 
-    def documents_for_levels(self, level_ids, fallback_level_id):
-        return [d for d, lv in self.documents.items() if (lv or fallback_level_id) in level_ids]
+    def list_documents(self):
+        return [{"id": d, "level_id": lv} for d, lv in self.documents.items()]
 
 
 class LeakyStore:
@@ -75,11 +74,9 @@ def gated_config(**owner) -> PortfolioConfig:
         branding=Branding(site_name="Northwind Notes"),
         owner=Owner(**owner),
         levels=[
-            Level(id="open", name="Open", order=1, visibility="public",
-                  unlock=UnlockRule(type="always"),
+            Level(id="open", name="Open", order=1, access="public"),
+            Level(id="deep", name="Deep", order=2, access="challenge",
                   challenges=[Challenge(id="q", type="yes_no", prompt="?", expected="yes")]),
-            Level(id="deep", name="Deep", order=2,
-                  unlock=UnlockRule(type="challenges", level_id="open", required_correct=1)),
         ],
     )
 
@@ -116,6 +113,20 @@ def test_the_repo_seed_names_no_product_and_no_person():
     assert seed["branding"]["site_name"] == DEFAULT_SITE_NAME
     assert seed["owner"]["name"] == ""
     assert "atlas" not in json.dumps(seed).lower()
+
+
+def test_no_old_product_name_ships_in_the_app():
+    """The old working name must never reach a visitor or a fresh install."""
+    shipped = [ROOT / "frontend", ROOT / "backend" / "app", ROOT / "config", ROOT / "content"]
+    found = [
+        str(path.relative_to(ROOT))
+        for folder in shipped
+        for path in folder.rglob("*")
+        if path.is_file()
+        and path.suffix in {".py", ".js", ".css", ".html", ".json", ".md", ".sql"}
+        and "atlas" in path.read_text(encoding="utf-8", errors="ignore").lower()
+    ]
+    assert found == []
 
 
 def test_a_blank_site_name_falls_back_instead_of_emptying_the_title():
@@ -591,7 +602,7 @@ def test_a_mangled_token_is_harmless_over_http(client):
         "/api/v1/challenges/attempt",
         json={"level_id": "surface", "challenge_id": "x", "answer": "y", "progress_token": "é.é"},
     )
-    assert response.status_code in {200, 403}
+    assert response.status_code in {200, 403, 404}
 
 
 def test_no_public_response_carries_a_secret(client, monkeypatch):
@@ -600,7 +611,7 @@ def test_no_public_response_carries_a_secret(client, monkeypatch):
     secret = "sk-test-SECRET-0123456789abcdef"
     monkeypatch.setattr(ai_config.settings, "openai_api_key", secret)
     anonymous = client.__class__(client.app)
-    for path in ("/", "/api/v1/portfolio/state", "/api/v1/health", "/api/v1/profile"):
+    for path in ("/", "/api/v1/portfolio/state", "/api/v1/health", "/api/v1/skins"):
         assert secret not in anonymous.get(path).text
     # The owner sees a hint, never the key itself.
     assert secret not in as_owner(client).get("/api/v1/ai").text
@@ -652,7 +663,7 @@ def test_a_query_cannot_choose_its_own_documents(client, monkeypatch):
     if config.levels_active:
         assert not policy.unrestricted
         assert policy.unlocked_level_ids <= {config.entry_level_id()} | {
-            lv.id for lv in config.ordered_levels() if lv.visibility == "public"
+            lv.id for lv in config.ordered_levels() if lv.access == "public"
         }
 
 

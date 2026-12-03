@@ -1,8 +1,10 @@
 """Built-in fallback configuration.
 
 Only used when neither the live config nor the repo seed (`config/portfolio.json`)
-exists. Levels are named but ship without questions, so a fresh clone is fully
-browsable — gating switches on as soon as the owner authors questions.
+exists. Three tiers: a public professional portfolio, an optional area opened
+by answering questions, and one for invited people. The optional area ships
+without questions, so it stays closed until the owner writes one; documents
+without a tier are public.
 
 Nothing here names a person or a product: the site is "My Portfolio" and the
 owner is blank until someone fills them in.
@@ -18,7 +20,6 @@ from app.portfolio.models import (
     Owner,
     PortfolioConfig,
     PortfolioSettings,
-    UnlockRule,
 )
 
 
@@ -27,10 +28,10 @@ def default_config() -> PortfolioConfig:
         settings=PortfolioSettings(levels_enabled=True),
         branding=Branding(
             site_name=DEFAULT_SITE_NAME,
-            tagline="A portfolio you can talk to, and unlock.",
+            tagline="A portfolio you can talk to.",
             intro=(
-                "Ask questions to discover what's here. Answer a few along the "
-                "way and deeper layers open up."
+                "Ask about my work and experience. There's more to explore if "
+                "you're curious."
             ),
             welcome_message="Ask me anything about what I've built.",
             suggested_questions=[
@@ -48,41 +49,32 @@ def default_config() -> PortfolioConfig:
         ),
         levels=[
             Level(
-                id="surface",
-                name="The Surface",
-                subtitle="Introduction",
-                description="Who this is and what they do.",
+                id="professional",
+                name="Professional",
+                subtitle="Work and experience",
+                description="Roles, projects, skills, and results. Open to everyone.",
                 order=1,
-                visibility="public",
-                unlock=UnlockRule(type="always"),
+                access="public",
             ),
             Level(
-                id="work",
-                name="The Work",
-                subtitle="Experience",
-                description="Roles, responsibilities, and results.",
+                id="personal",
+                name="Beyond work",
+                subtitle="Explore more",
+                description=(
+                    "Interests, side projects, and the things not on a CV. "
+                    "Optional: answer a question to open it."
+                ),
                 order=2,
-                unlock=UnlockRule(
-                    type="challenges", level_id="surface", required_correct=2
-                ),
+                access="challenge",
+                required_correct=1,
             ),
             Level(
-                id="craft",
-                name="The Craft",
-                subtitle="Technical depth",
-                description="Architecture, decisions, and trade-offs.",
+                id="inner-circle",
+                name="Inner circle",
+                subtitle="By invitation",
+                description="Shared with people I've invited.",
                 order=3,
-                unlock=UnlockRule(
-                    type="challenges", level_id="work", required_correct=2
-                ),
-            ),
-            Level(
-                id="backstage",
-                name="Behind the Scenes",
-                subtitle="Hidden",
-                description="Philosophy, side quests, and the things not on a CV.",
-                order=4,
-                unlock=UnlockRule(type="previous_level", level_id="craft"),
+                access="invitation",
             ),
         ],
     )

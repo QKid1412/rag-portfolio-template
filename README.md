@@ -30,7 +30,7 @@ Node toolchain, and it runs with **no API key at all**.
 4. **Write your documents** ([content-guide.md](content-guide.md)). Put the
    ones to publish in [`content/`](content/README.md), one subfolder per
    level, replacing the samples. **In a public repository, `content/` is
-   public**, locked levels included; upload private documents in the console
+   public**, optional and invitation tiers included; upload private documents in the console
    instead, or make your repository private.
 5. **Deploy** ([deployment-guide.md](deployment-guide.md)): with Docker on
    any server, on Render by hand, or with vibe-deploy (`vibe.config.ts`, free
@@ -54,15 +54,15 @@ Node toolchain, and it runs with **no API key at all**.
 The whole thing is a switch in the admin console — and it is enforced by the
 retrieval layer, not just the interface.
 
-| | **Portfolio mode** (levels on) | **Knowledge mode** (levels off) |
+| | **Portfolio mode** (questions on) | **Knowledge mode** (questions off) |
 |---|---|---|
-| Experience | Explore → Ask → Unlock | Ask anything |
-| Retrieval | Filtered to unlocked documents | Every document |
-| UI | Level map, progress, challenges | Chat only |
-| Good for | A personal portfolio with depth | Chat-with-my-documents |
+| Experience | The portfolio, plus optional areas to explore | Ask anything |
+| Retrieval | Filtered to the tiers each visitor can open | Public and optional tiers |
+| UI | Contents grouped as Portfolio / Explore more / Invited | Chat only |
+| Good for | A professional portfolio with a personal side | Chat-with-my-documents |
 
-Switching to knowledge mode **preserves** every level, question, and document
-assignment. Switch back and progression resumes exactly as configured.
+Invitation tiers stay private in both modes. Switching to knowledge mode
+**preserves** every tier, question, invitation, and document assignment.
 
 ---
 
@@ -84,7 +84,7 @@ You need **one** way to turn text into vectors. Pick either:
 
 | | Install | Notes |
 |---|---|---|
-| **An OpenAI key** | `pip install -r backend/requirements.txt` | Small and fast (~50 MB) |
+| **An OpenAI or Gemini key** (or an OpenAI-compatible API with an embedding model) | `pip install -r backend/requirements.txt` | Small and fast (~50 MB). An Anthropic key alone is not enough: Claude has no embeddings API |
 | **No key, fully local** | `pip install -r backend/requirements-local.txt` | Adds PyTorch — a **~2 GB** one-time download, plus a ~90 MB model fetched from Hugging Face on first start; then works offline |
 
 `dev.sh` installs the local option by default so a fresh clone works with no
@@ -109,7 +109,7 @@ $env:PYTHONPATH="$PWD\backend"
 ```
 
 Use `requirements.txt` instead of `requirements-local.txt` if you have an
-OpenAI key and want to skip the PyTorch download.
+OpenAI or Gemini key and want to skip the PyTorch download.
 </details>
 
 ### One-click setup
@@ -124,7 +124,7 @@ what you already have and drafts the whole thing:
 | LinkedIn export | The `.zip` from Settings → Get a copy of your data |
 | Pasted text | Anything: a bio, notes, a project write-up |
 
-It produces documents, levels, challenge questions, and a profile — then shows
+It produces documents, access tiers, questions, and a profile — then shows
 them to you as an editable checklist. **Nothing is written until you press
 Apply**, and you can uncheck anything you don't want.
 
@@ -140,24 +140,26 @@ Two things worth knowing about the questions it writes:
 - **Without an API key** it only generates questions whose answers it can
   actually *count* — how many roles, which language appears most. It will not
   invent an expected answer from prose, because a challenge with a wrong
-  answer is worse than no challenge at all. Levels it can't cover are flagged,
-  and stay open until you write questions yourself.
+  answer is worse than no challenge at all. Your professional material is
+  drafted as public tiers; personal material becomes an optional tier whose
+  questions are written from the public ones. If it can't write any, the
+  optional tier is flagged and stays closed until you add some.
 - **With an API key** it reads your documents and writes richer questions
   across all the types. Check the expected answers before applying either way.
 
 Apply in **merge** mode (default, keeps what's there) or **replace** mode
-(clears existing documents and levels first — it asks before doing that).
+(clears existing documents and tiers first — it asks before doing that).
 
 ### Try it with the sample corpus
 
 `content/` holds one fictional document per level (copies of
 `sample-data/levels/`, which the tests use), and `config/portfolio.json` ships
-questions written against them, so the unlock loop works out of the box: they
+questions written against them, so the optional tiers work out of the box: they
 are indexed when the server starts.
 
 1. Open `/` and ask *"What kind of opportunities are you open to?"*
-2. Open **The Surface** in the left rail and answer its two questions
-3. **The Work** unlocks, and its document becomes searchable
+2. Open **The Work** under *Explore more* in the left rail and answer its questions
+3. **The Work** opens, and its document becomes searchable
 4. Try `/?skin=shell` for the terminal theme
 
 ---
@@ -197,12 +199,20 @@ copy in `backend/data/portfolio/` and restart.**
   },
   "levels": [
     {
-      "id": "surface",
-      "name": "The Surface",
-      "subtitle": "Introduction",
+      "id": "professional",
+      "name": "Professional",
+      "subtitle": "Portfolio",
       "order": 1,
-      "visibility": "public",
-      "unlock": { "type": "always" },
+      "access": "public"
+    },
+    {
+      "id": "personal",
+      "name": "Beyond work",
+      "subtitle": "Explore more",
+      "order": 2,
+      "access": "challenge",
+      "required_correct": 1,
+      "access_days": null,
       "challenges": [
         {
           "id": "q1",
@@ -214,11 +224,10 @@ copy in `backend/data/portfolio/` and restart.**
       ]
     },
     {
-      "id": "work",
-      "name": "The Work",
-      "order": 2,
-      "visibility": "gated",
-      "unlock": { "type": "challenges", "level_id": "surface", "required_correct": 1 }
+      "id": "inner-circle",
+      "name": "Inner circle",
+      "order": 3,
+      "access": "invitation"
     }
   ]
 }
@@ -230,7 +239,7 @@ copy in `backend/data/portfolio/` and restart.**
 |---|---|---|
 | **Site** | `branding.site_name` | The masthead, the browser tab, `<title>`, `og:title` — **one setting, everywhere** |
 | | `branding.tagline` | The line under the name, and the meta / Open Graph description |
-| | `branding.theme`, `accent`, fonts | How it looks |
+| | `branding.skin`, `theme` (its colour scheme), `accent` | How it looks |
 | **Owner** | `owner.name` | The footer copyright, and who the assistant speaks for |
 | | `owner.headline` | Shown under the site name when set |
 | | `owner.bio` | Framing for the assistant (never treated as evidence) |
@@ -247,31 +256,31 @@ not invent one — it never falls back to calling itself by the site name.
 Older configs that used `portfolio_name` / `display_name` are migrated on load
 to `site_name` / `owner.name`.
 
-### Levels
+### Access tiers
 
-Levels are **named places**, not numbers — "The Surface", "The Craft", "Behind
-the Scenes". Numbering is the fallback, not the design.
+A tier (a *level* in the code) is a named set of documents and who can open
+it. Each has an `access` type:
 
-### Level visibility
-
-| Value | Behaviour |
+| `access` | Who can open it |
 |---|---|
-| `public` | Always open, even with levels enforced. Give this to your entry level. |
-| `gated` | Listed on the map, opened by its unlock rule. The normal case. |
-| `secret` | **Hidden from the map entirely** until its rule is met — for easter eggs, a hidden project, a personal story. |
+| `public` | Everyone, always. **Your professional portfolio goes here**; no questions are asked. |
+| `challenge` | Optional. Opened by answering the tier's **own** questions: `required_correct` of them, or all with `require_all`. `access_days` limits how long it stays open. `listed: false` keeps it out of sight until someone opens it. |
+| `invitation` | Only people holding an invitation that covers it. Invisible to everyone else. |
 
-### Unlock rules
+Answering questions is an interaction, not proof of who someone is: anything
+that must stay private belongs in an **invitation** tier. An invitation is an
+unguessable code (or a `/#invite=` link carrying it) that opens the tiers you
+choose, with an optional expiry. The server stores only a hash of the code;
+replace the code to stop the old link, or revoke it to close access for
+everyone who used it. In an invitation tier a document can also be reserved
+for one invitation, so other invited people don't see it.
 
-| `type` | Meaning |
-|---|---|
-| `always` | Open from the first visit |
-| `challenges` | Answer `required_correct` questions in `level_id` |
-| `all_questions` | Answer every question in `level_id` |
-| `previous_level` | `level_id` unlocked **and** fully answered |
-
-Add a rule by writing a resolver in
-[`unlocking.py`](backend/app/portfolio/unlocking.py) and a member in
-`models.UnlockType`. Nothing else changes.
+Configs written before tiers (schema 1, with `unlock` rules and `visibility`)
+are upgraded on load. Each gated level becomes an optional tier holding a
+copy of the questions that used to open it, `secret` becomes unlisted, and
+old visitor tokens keep their credit. The previous file is kept once as
+`portfolio.json.bak-v1`. Mark the tiers that are your professional portfolio
+**Public** afterwards.
 
 ### Question types
 
@@ -292,21 +301,28 @@ when the visitor clicks "Need a hint?", so they aren't sitting in the DOM.
 ### Themes and colours
 
 A **theme** (a *skin* in the code) is a whole interface, not a colour change.
-Two ship: **Classic**, a chat beside a rail of levels, and **Shell**, a
-terminal where you type questions and commands (`help`, `levels`, `unlock`,
-`cite 1`) and answer challenges at the prompt. Each is a folder under
-[`frontend/skins/`](frontend/skins/) over one shared controller
-([`core/app.js`](frontend/js/core/app.js)); adding a folder adds a theme.
-[skins-guide.md](skins-guide.md) is the contract and checklist, written so an
-AI agent can build one.
+Two ship:
 
-**Colours** are palettes for themes that use them (Classic does):
-**editorial**, **minimal**, **midnight**, **playful**, **terminal**. Adding
-one means a `[data-theme]` block in [`tokens.css`](frontend/css/tokens.css)
-and a row in [`theme.js`](frontend/js/core/theme.js).
+| Theme | What it is |
+| --- | --- |
+| **Classic** | An editorial reading layout: each question as a heading, each answer as prose with footnoted sources, beside a rail of levels |
+| **Shell** | A terminal: type questions and commands (`help`, `ls`, `explore`, `invite <code>`, `cite 1`, `color`); questions run at the prompt |
 
-The owner picks both in **Console → Profile & theme**, and decides whether
-visitors may pick their own. `?skin=<id>` previews a theme.
+Each is a folder under [`frontend/skins/`](frontend/skins/) over one shared
+controller ([`core/app.js`](frontend/js/core/app.js)); adding a folder adds a
+theme. [skins-guide.md](skins-guide.md) is the contract and checklist, written
+so an AI agent can build one.
+
+**Only the owner chooses the theme**, in **Console → Appearance**: the theme,
+its colour palette (Classic has editorial, minimal, midnight, playful,
+terminal), an optional accent, and a few presets (density, content width,
+Classic's level sidebar, and motion: Off, Subtle or Standard). A live preview
+shows the unsaved choices; visitors see nothing until **Save and publish**.
+The owner also decides whether visitors may switch to another of the theme's
+palettes; that is all a visitor can change. While signed in, the owner can
+open a preview directly with `/?skin=<id>&palette=<id>&motion=off`; for
+everyone else those parameters are ignored. Visitors whose device asks for
+reduced motion get none, whatever the setting.
 
 ---
 
@@ -318,7 +334,7 @@ services:
 | Boundary | Lives in | Knows about |
 |---|---|---|
 | **RAG Core** | `rag/`, `llm/` | Documents, chunks, an access policy, a provider. Nothing about levels or branding. |
-| **Portfolio Domain** | `portfolio/`, `setup/`, `services/` | Site, owner, levels, questions, unlock rules, contacts, the visitor-question log. Turns progress into an access policy. |
+| **Portfolio Domain** | `portfolio/`, `setup/`, `services/`, `db/` | Site, owner, access tiers, questions, invitations, contacts, the visitor logs, and where they are stored (files or a database). Turns progress into an access policy. |
 | **Visitor Experience** | `api/`, `frontend/` | Rendering, conversation history in the browser, structured actions. Holds no authority: every access decision is re-made on the server. |
 
 The RAG engine can be lifted into another project; the portfolio layer only
@@ -334,16 +350,24 @@ backend/app/
 │
 ├── llm/                 PROVIDER ABSTRACTION
 │   ├── base.py              Protocol: generate / summarize / evaluate
-│   ├── openai_provider.py   Mode A
+│   ├── prompts.py           shared prompts, JSON contract, tolerant parsing
+│   ├── openai_provider.py   Mode A: OpenAI, Gemini, any OpenAI-compatible API
+│   ├── anthropic_provider.py Mode A: Claude (official anthropic SDK)
 │   ├── local_provider.py    Mode B — no network, ever
-│   └── factory.py           key present? → OpenAI, else local
+│   └── factory.py           chosen provider with a usable key, else local
 │
 ├── portfolio/           PORTFOLIO CONFIGURATION
-│   ├── models.py            settings, levels, questions, branding, footer
-│   ├── unlocking.py         which levels are open (pure, testable)
+│   ├── models.py            settings, tiers, questions, branding, footer
+│   ├── unlocking.py         which tiers are open (pure, testable)
+│   ├── invitations.py       invitation codes (hashes only)
 │   ├── grading.py           per-question-type validation
 │   ├── challenges.py        presentation + grading orchestration
 │   └── progress.py          signed guest progress tokens
+│
+├── db/                  OPTIONAL DATABASE (Neon Postgres; SQLite in tests)
+│   ├── migrations/          numbered, additive-only SQL
+│   ├── sql_*.py             one SQL twin per JSON store, same methods
+│   └── transfer.py          safe import (JSON -> empty DB) and export
 │
 ├── setup/               ONE-CLICK IMPORT
 │   ├── extract.py           resume / GitHub / LinkedIn -> classified sections
@@ -351,15 +375,17 @@ backend/app/
 │   ├── apply.py             the ONLY module here that writes anything
 │   └── models.py            draft data model
 │
+├── services/files.py    where originals and the avatar live (disk or private R2)
+├── services/upload_checks.py  type, size and content checks on uploads
 └── api/routes.py        HTTP surface
 
 frontend/
 ├── js/boot.js           loads the chosen skin, then mount(root, app)
-├── js/core/             app (the skin contract) · api · history · kit · theme · skins
-├── js/admin/            overview · documents · levels · branding · footer · ai · settings
+├── js/core/             app (the skin contract) · api · history · kit · theme · colors · challenge
+├── js/admin/            overview · documents · levels · branding · appearance · footer · ai · settings
 └── skins/
     ├── classic/         skin.js · rail · thread · challenges · sheet · footer
-    └── shell/           skin.js — a terminal
+    └── shell/           a terminal
 
 content/                 documents indexed at every start (optional)
 ```
@@ -372,23 +398,25 @@ The scope is pushed **into the vector search as a metadata filter**, so locked
 chunks are never loaded, ranked, or sent to a model:
 
 ```
-guest session → signed token → solved questions → unlocked levels
+guest session → signed token (solved questions, invitations) → open tiers
               → allowed document ids → Chroma `where` filter → chunks → LLM
 ```
 
 Two details that make it hold:
 
-- **Unlock state is derived, never stored.** The token carries only *which
-  questions were solved*; the level graph is re-evaluated from the owner's
-  current config on every request. A forged token grants nothing because the
+- **Access is derived, never stored.** The token carries only *which
+  questions were solved* and *which invitations were used*; tiers are
+  re-evaluated from the owner's current config on every request, so revoking
+  an invitation or disabling a tier takes effect immediately. A forged token grants nothing because the
   signature fails and it degrades to *no progress* — never to *full access*.
 - **An empty allow-list short-circuits to zero results.** It never falls
   through to an unfiltered search.
 - **Hits are re-checked after the search.** The query layer drops any hit
   outside the allow-list before generation, citations, or the response — a
   seatbelt in case a store ever ignored its filter.
-- **Knowledge mode is intentionally unrestricted.** With levels off, every
-  document is searchable; that is the mode's purpose, not a bypass.
+- **Knowledge mode opens optional tiers, never invitation tiers.** With
+  questions off, public and optional documents are searchable; anything
+  shared by invitation still needs the invitation.
 
 ### Conversation
 
@@ -397,7 +425,7 @@ Two details that make it hold:
   whole transcript. At most the last 4 turns reach the generator, each capped.
 - **Three honest states, one evidence rule.** *answered*; *unknown* ("that's
   not something I have here"); *locked* ("there's more on that further in").
-  See **How an answer is decided** below. Secret levels are never named.
+  See **How an answer is decided** below. Unlisted and invitation tiers are never named.
 - **Links are structured actions, never model output.** The model may name a
   contact *id* from the owner's configured list; the server resolves it to a
   URL and drops anything else. The browser renders actions as `http(s)` /
@@ -452,8 +480,11 @@ the index signature, so an existing install is prompted to **re-index**
 |---|---|---|
 | Guest conversation | Visitor's browser (`localStorage`, `portfolio.conversation`) | Their messages, answers, citations, actions — capped at 60 messages. Never sent to the server for storage. |
 | Guest progress | Visitor's browser (`portfolio.progress`) | A signed token of solved question ids. Grants nothing if edited. |
-| Visitor question log | `backend/data/portfolio/visitor_questions.jsonl` | Question, timestamp, answer state, cited level/document ids, and a **salted hash** of a random per-browser id. No IP, no user agent, no answer text. Capped at 5,000; `LOG_VISITOR_QUESTIONS=false` turns it off. |
-| Owner config, AI key override | `backend/data/portfolio/` | Server-only; the key is never returned by any endpoint. |
+| Visitor question log | `backend/data/portfolio/visitor_questions.jsonl`, or the database | Question, timestamp, answer state, cited tier/document ids, and a **salted hash** of a random per-browser id. No IP, no user agent, no answer text. Capped at 5,000; `LOG_VISITOR_QUESTIONS=false` turns it off. |
+| Owner config, tiers, invitations (hashes), visitor progress, document metadata | `backend/data/portfolio/` and `uploads/registry.json`, or the database when `DATABASE_URL` is set | Server-only. |
+| AI choices, OpenAI key override | `backend/data/portfolio/ai.json` (provider, embedding provider, models, and an OpenAI key saved in the console), or the database. With a database no key is stored at all; other providers' keys are always environment-only | Never returned by any endpoint. |
+| Original documents, avatar | `backend/data/uploads`, `profile`, or a private R2 bucket when the `R2_*` settings are set | Originals: only the owner can download them. |
+| Search index | `backend/data/chroma` | Always on the local disk; rebuilt from the stored originals at start when it is missing. |
 
 The browser never stores an admin credential (the session is an httpOnly
 cookie), an API key, or any provider setting. Everything under
@@ -470,24 +501,36 @@ document is a metadata edit — no re-embedding.
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | `GET` | `/api/v1/health` | — | Readiness: `ok`, `degraded`, or `unavailable` (503) with the reasons |
+| `GET`/`HEAD` | `/api/v1/live` | — | Liveness only; touches nothing else |
 | `GET` | `/api/v1/portfolio/state` | — | Branding, levels, footer, progress, installed skins |
-| `GET` | `/api/v1/skins` | — | Installed themes |
+| `GET` | `/api/v1/skins` | — | Installed themes and their colour schemes |
 | `POST` | `/api/v1/query` | — | Ask a question (access-filtered) |
 | `POST` | `/api/v1/challenges/attempt` | — | Answer a question |
 | `POST` | `/api/v1/challenges/hint` | — | Fetch a hint on request |
+| `POST` | `/api/v1/invitations/redeem` | — | Use an invitation code (rate-limited) |
 | `POST`/`DELETE` | `/api/v1/admin/session` | — / cookie | Sign in / out |
 | `GET` | `/api/v1/admin/overview` | admin | Dashboard |
 | `GET`/`PUT` | `/api/v1/settings` | admin | Product mode, show sources (PUT changes only the fields sent) |
-| `GET`/`PUT` | `/api/v1/levels` | admin | Levels + questions |
-| `GET` | `/api/v1/profile` | — | Legacy public profile (site name, intro, avatar) |
+| `GET`/`PUT` | `/api/v1/levels` | admin | Access tiers + questions |
+| `GET`/`POST` | `/api/v1/admin/invitations` | admin | List / create (the code is returned once) |
+| `PATCH`/`DELETE` | `/api/v1/admin/invitations/{id}` | admin | Edit / delete |
+| `POST` | `/api/v1/admin/invitations/{id}/rotate`, `/revoke` | admin | New code / close access |
+| `GET` | `/api/v1/admin/visitors` | admin | Visitor progress |
+| `GET` | `/api/v1/profile/avatar` | — | The avatar image (404 when none) |
+| `POST`/`DELETE` | `/api/v1/profile/avatar` | admin | Upload (PNG, JPEG or WebP, checked) / remove the avatar |
+| `GET`/`PUT` | `/api/v1/appearance` | admin | Theme, colour scheme, presentation presets |
 | `GET` | `/api/v1/admin/questions` | admin | Visitor question log + stats |
 | `DELETE` | `/api/v1/admin/questions` | admin | Erase the log |
 | `GET`/`PUT` | `/api/v1/branding` | admin | Site name, description, copy, theme, colours (GET also returns the owner) |
 | `PUT` | `/api/v1/owner` | admin | Owner name, headline, bio |
 | `GET`/`PUT` | `/api/v1/footer` | admin | Contacts |
 | `GET`/`PUT` | `/api/v1/ai` | admin | Provider, key, models |
-| `GET`/`POST` | `/api/v1/documents[/upload]` | admin | List / upload |
-| `PATCH`/`DELETE` | `/api/v1/documents/{id}` | admin | Rename, assign level, delete |
+| `GET`/`POST` | `/api/v1/documents[/upload]` | admin | List / upload (checked, stored, then indexed) |
+| `PATCH`/`DELETE` | `/api/v1/documents/{id}` | admin | Rename, assign tier or invitation, delete (file, vectors, record) |
+| `POST` | `/api/v1/documents/{id}/retry` | admin | Index a failed document again |
+| `GET` | `/api/v1/admin/index` | admin | Which ready documents are missing from the search index; the last rebuild |
+| `POST` | `/api/v1/admin/index/rebuild` | admin | Re-embed those from their stored originals |
+| `GET` | `/api/v1/documents/{id}/file` | admin | Download the original |
 | `POST` | `/api/v1/documents/reorder` | admin | Reorder |
 | `POST` | `/api/v1/admin/reindex` | admin | Rebuild vectors |
 | `POST` | `/api/v1/setup/import` | admin | Read sources → draft (**writes nothing**) |
@@ -497,12 +540,53 @@ Interactive docs at `/docs`.
 
 ---
 
-## Provider behaviour
+## AI providers
 
-| Configuration | Answers | Embeddings |
-|---|---|---|
-| No key | Local processor — quotes the best matching excerpt, never paraphrases | Local MiniLM (needs `requirements-local.txt`) |
-| Key set (`.env` or console) | OpenAI model, grounded JSON contract | OpenAI, unless `USE_LOCAL_EMBEDDINGS=true` |
+Bring whichever key you have. Two choices are made separately: who **answers**
+(and grades open answers and writes upload summaries), and who **embeds**
+(turns documents and questions into vectors for search).
+
+| Provider | Answers | Embeddings | Configure with |
+|---|---|---|---|
+| OpenAI | yes | yes | `OPENAI_API_KEY` (or the console, without a database) |
+| Anthropic (Claude) | yes | **no** — Claude has no embeddings API | `ANTHROPIC_API_KEY` |
+| Google Gemini | yes | yes | `GEMINI_API_KEY` |
+| OpenAI-compatible API (DeepSeek, Groq, Mistral, OpenRouter, Together, a local Ollama or LM Studio, …) | yes | if the server has an embedding model and you name it | `OPENAI_COMPATIBLE_BASE_URL` + `OPENAI_COMPATIBLE_MODEL` (+ `OPENAI_COMPATIBLE_API_KEY`, `OPENAI_COMPATIBLE_EMBEDDING_MODEL`) |
+| Local processor | quotes the best matching excerpt, never paraphrases | local MiniLM (needs `requirements-local.txt`) | nothing |
+
+`AI_PROVIDER=auto` (the default) answers with the first provider that has a
+usable key, in the order OpenAI, Anthropic, Gemini, OpenAI-compatible, else
+the local processor. `EMBEDDING_PROVIDER=auto` embeds with the answering
+provider when it can, else OpenAI, else Gemini, else locally;
+`USE_LOCAL_EMBEDDINGS=true` forces local. Both can be changed in
+**Console → Provider & key**, which wins over the environment once saved.
+A site that only sets `OPENAI_API_KEY` behaves exactly as before, and its
+search index is not flagged for re-indexing.
+
+How each is called:
+
+- **OpenAI, Gemini, OpenAI-compatible** share one implementation
+  (`llm/openai_provider.py`) on the `openai` SDK; Gemini uses Google's
+  OpenAI-compatible endpoint, the others your base URL. Answers and grading
+  ask for `response_format={"type": "json_object"}`. If a Gemini or
+  OpenAI-compatible server rejects that, the request is retried once without
+  it and the JSON is read from the reply text.
+- **Anthropic** uses the official `anthropic` SDK (`llm/anthropic_provider.py`).
+  There is no JSON switch, so the prompt asks for JSON and the reply is parsed
+  tolerantly (a fenced or prose-wrapped object still counts). On current
+  models it asks for low reasoning effort and turns on server-side refusal
+  fallbacks; older models named in `ANTHROPIC_MODEL` get neither.
+
+Switching the embedding provider or model changes the index signature
+(`<provider>:<model>|<chunking>`), so the console asks you to re-index, as a
+model change always has. If nothing can embed — say an Anthropic key alone on
+the light Docker image — `/api/v1/health` returns 503 and both the health
+problems and the console say what to add.
+
+Only fakes have exercised the Anthropic, Gemini, and OpenAI-compatible code:
+the tests check request shapes and reply parsing without a network. None of
+it has been run against the real APIs yet; try a provider on a test site
+before relying on it.
 
 Failures degrade for visitors but are never silent for the owner. If answer
 generation fails, the visitor still gets a quoted, grounded excerpt (and the
@@ -510,9 +594,9 @@ response says `provider: "local"`); if retrieval itself can't run — local
 embeddings not installed, an embedding API rejecting the key — the visitor gets
 a plain "try again later". Either way the cause is logged and shown in
 **Console → Provider & key** as the last problem, scrubbed of anything shaped
-like a key. At startup the server also warns if there is no key *and* no local
-embedding model, so a fresh clone says what to install before the first
-question fails.
+like a key. At startup the server also warns if nothing can embed (no
+embedding API *and* no local model), so a fresh clone says what to install
+before the first question fails.
 
 ## Environment variables
 
@@ -523,8 +607,17 @@ owner, copy, contacts, levels — is configured in the console, not here.
 |---|---|---|
 | `ADMIN_API_KEY` | — | **Secret.** Signs in to the console. |
 | `PROGRESS_SECRET` | derived from the admin key | **Secret.** Signs guest progress tokens. |
-| `OPENAI_API_KEY` | empty | **Secret.** Optional; the console can override it. |
+| `AI_PROVIDER` | `auto` | Server — `auto`, `openai`, `anthropic`, `gemini`, `openai_compatible`, or `local`. A choice saved in the console wins |
+| `EMBEDDING_PROVIDER` | `auto` | Server — `auto`, `openai`, `gemini`, `openai_compatible`, or `local` |
+| `OPENAI_API_KEY` | empty | **Secret.** Optional; without a database the console can override it. |
 | `OPENAI_MODEL`, `OPENAI_EMBEDDING_MODEL` | `gpt-4o-mini`, `text-embedding-3-small` | Server |
+| `ANTHROPIC_API_KEY` | empty | **Secret.** Optional. Environment only |
+| `ANTHROPIC_MODEL` | `claude-sonnet-5-5` | Server |
+| `GEMINI_API_KEY` | empty | **Secret.** Optional. Environment only |
+| `GEMINI_MODEL`, `GEMINI_EMBEDDING_MODEL` | `gemini-3.5-flash-lite`, `gemini-embedding-2` | Server |
+| `OPENAI_COMPATIBLE_BASE_URL` | empty | Server — e.g. `http://localhost:11434/v1` for Ollama. Environment only: it decides where the key is sent |
+| `OPENAI_COMPATIBLE_API_KEY` | empty | **Secret.** Optional (a local server may need none). Environment only |
+| `OPENAI_COMPATIBLE_MODEL`, `OPENAI_COMPATIBLE_EMBEDDING_MODEL` | empty | Server — the model names your server expects; leave the embedding model blank if it has none |
 | `USE_LOCAL_EMBEDDINGS` | `false` | Server — force local embeddings even with a key |
 | `ADMIN_COOKIE_SECURE` | `false` | Server — set `true` behind HTTPS |
 | `CORS_ORIGINS` | Render's `RENDER_EXTERNAL_URL`, else localhost | Server — set it for a custom domain |
@@ -534,26 +627,37 @@ owner, copy, contacts, levels — is configured in the console, not here.
 | `RETRIEVAL_TOP_K`, `RETRIEVAL_MIN_SCORE`, `CHUNK_SIZE`, `CHUNK_OVERLAP` | 5, 0.18, 800, 120 | Server — retrieval tuning |
 | `EVIDENCE_*` | see `config.py` | Server — the evidence rule (below). Change only with the evaluation report open |
 | `CHALLENGE_SIMILARITY_THRESHOLD`, `PROGRESS_TOKEN_DAYS` | 0.62, 90 | Server |
+| `DATABASE_URL` | empty | **Secret.** Neon's pooled connection string. Empty: JSON files. See deployment-guide.md → "Database (Neon)" |
+| `DATABASE_POOL_SIZE`, `DATABASE_TIMEOUT` | 4, 10 | Server — connections kept, seconds to wait for one |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, `R2_ENDPOINT_URL` | empty | **Secrets.** A private Cloudflare R2 bucket for uploads and the avatar. See deployment-guide.md → "File storage (Cloudflare R2)" |
+| `UPLOAD_MAX_BYTES` | 10485760 | Server — largest document upload (10 MB) |
+| `REBUILD_INDEX_ON_START` | `true` | Server — re-embed uploads missing from the index at start (a wiped disk) |
 | `UPLOAD_DIR`, `CHROMA_DIR`, `PROFILE_DIR`, `PORTFOLIO_DIR` | `backend/data/*` | Server — put these on a persistent volume |
 | `CONTENT_DIR` | `content` | Server — documents indexed at every start |
 
 No environment variable is ever sent to the browser. The public API exposes
-only the portfolio's public settings (site, owner, levels, contacts) and the
-provider's *name* (`openai` or `local`).
+only the portfolio's public settings (site, owner, levels, contacts) and, in
+`/api/v1/health`, the provider *names* (which one answers, which ones have a
+key, which one embeds) — never a key.
 
 ## Secrets
 
-The LLM API key is stored server-side only. `GET /api/v1/ai` returns
-`api_key_configured` and a masked `api_key_hint` (`sk-abc…7f21`) — never the
-value. It is never embedded in frontend code, and the admin session is an
-httpOnly cookie, so no credential is ever held in JavaScript.
+LLM API keys stay on the server. `GET /api/v1/ai` returns, per provider,
+whether it is configured and a masked hint (`sk-abc…7f21`) — never the value —
+plus the environment variable to set. Anthropic, Gemini, and OpenAI-compatible
+keys come only from the environment; only an OpenAI key can be saved from the
+console, and only without a database. Keys are never embedded in frontend
+code, and the admin session is an httpOnly cookie, so no credential is ever
+held in JavaScript. Provider errors shown in the console are scrubbed of
+key-shaped strings (`sk-…`, `sk-ant-…`, `AIza…`, `gsk_…`, bearer tokens,
+`key=` URL parameters) and of the configured keys themselves.
 
 ---
 
 ## Testing
 
 ```bash
-python -m pytest backend/tests -q          # 282 tests, no network or key needed
+python -m pytest backend/tests -q          # no network, key or database needed
 python scripts/evaluate_rag.py             # RAG evaluation report (local embeddings)
 python scripts/verify.py --base-url http://127.0.0.1:8000 --admin-key KEY
 ```
@@ -584,7 +688,8 @@ cp .env.example .env    # production values; set ADMIN_COOKIE_SECURE=true
 docker compose up -d --build
 ```
 
-That builds the light image (~900 MB on disk), which needs an LLM API key. For
+That builds the light image (~900 MB on disk), which needs an embedding API
+key (OpenAI or Gemini, or an OpenAI-compatible embedding model). For
 a self-contained image that runs with no key -- ~2.2 GB, because it bundles
 CPU-only PyTorch, and it downloads a ~90 MB model on first start -- build with
 `LOCAL_EMBEDDINGS=true`:
@@ -609,7 +714,7 @@ spend limit on the AI key · `.env` never committed.
 ## Making it yours
 
 1. Fork and clone.
-2. In `/admin` → **Profile & theme**, set the **site name** and your **owner**
+2. In `/admin` → **Profile**, set the **site name** and your **owner**
    profile — or run **Quick setup** on your resume and review the draft.
 3. Edit welcome copy, levels, questions, and contacts in the console (or in
    `config/portfolio.json` before first run). The seed's contacts are
@@ -619,7 +724,7 @@ spend limit on the AI key · `.env` never committed.
    them in the console, or put them in [`content/`](content/README.md) to
    ship them with the site (indexed at every start; public if the repository
    is).
-5. Pick a theme and colours, upload an avatar. Want a different interface?
+5. Pick a theme and its colour scheme, upload an avatar. Want a different interface?
    Build a theme with [skins-guide.md](skins-guide.md).
 6. Decide your mode: **portfolio** for a personal site with depth, **knowledge**
    for a straight document chat.

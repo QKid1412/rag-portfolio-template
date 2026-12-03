@@ -146,11 +146,11 @@ def test_the_visitor_and_owner_journey(server):
     before = guest.post("/api/v1/query", json={**work_question, "progress_token": token}).json()
     assert "02-work-experience.md" not in _cited(before)
 
-    # 7. answering the entry level's questions unlocks the next one
+    # 7. answering a challenge tier's own questions opens it
     for challenge_id, reply in (("surface-education", "business and computer science"), ("surface-open", "yes")):
         result = guest.post(
             "/api/v1/challenges/attempt",
-            json={"level_id": "surface", "challenge_id": challenge_id, "answer": reply, "progress_token": token},
+            json={"level_id": "work", "challenge_id": challenge_id, "answer": reply, "progress_token": token},
         ).json()
         assert result["correct"], result
         token = result["progress_token"]

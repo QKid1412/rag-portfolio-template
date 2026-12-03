@@ -47,9 +47,15 @@ export function clear(node, ...children) {
 export const qs = (selector, scope = document) => scope.querySelector(selector);
 export const qsa = (selector, scope = document) => [...scope.querySelectorAll(selector)];
 
-/** True when the visitor asked the OS to reduce motion. */
+/**
+ * True when motion should be kept to a minimum: the visitor asked their OS
+ * to reduce it, or the owner set Motion to Off.
+ */
 export function prefersReducedMotion() {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return (
+    document.documentElement.dataset.motion === "off" ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
 }
 
 /** Scroll to the bottom of a scroll container, respecting motion preference. */

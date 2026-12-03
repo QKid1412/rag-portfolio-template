@@ -5,9 +5,9 @@ most useful thing its owner can see. A question nobody could answer is a
 missing document, a mis-assigned level, or a challenge that never fires — and
 without this log the owner never finds out.
 
-Storage is a JSON Lines file, appended to and trimmed. That is deliberate:
-this is a low-volume, owner-only, append-mostly log, and a database would be a
-dependency bought for nothing.
+Storage is a JSON Lines file, appended to and trimmed: a low-volume,
+owner-only, append-mostly log. With a database configured it is a table
+instead (`app.db.sql_questions`), so it survives hosts that wipe the disk.
 
 What is *not* stored is as much the point as what is. No IP address, no user
 agent, no name, no answer text, no cookies. A visitor is a random id their own
@@ -149,6 +149,10 @@ class QuestionLog:
             evidence=evidence,
         )
 
+        self._append(record)
+        return record
+
+    def _append(self, record: QuestionRecord) -> None:
         with self.path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(asdict(record), ensure_ascii=False) + "\n")
 
@@ -157,7 +161,6 @@ class QuestionLog:
         else:
             self._count += 1
         self._trim()
-        return record
 
     def _trim(self) -> None:
         """Drop the oldest records once the log outgrows its cap.
@@ -269,8 +272,21 @@ class QuestionLog:
         }
 
 
-_log = QuestionLog()
+def make_log() -> QuestionLog:
+    from app.db import get_database
+
+    if get_database() is not None:
+        from app.db.sql_questions import SqlQuestionLog
+
+        return SqlQuestionLog()
+    return QuestionLog()
+
+
+_log: QuestionLog | None = None
 
 
 def get_log() -> QuestionLog:
+    global _log
+    if _log is None:
+        _log = make_log()
     return _log

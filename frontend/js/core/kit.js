@@ -3,13 +3,17 @@
  *
  *   import { el, clear, icon, announce, isSafeHref } from "/static/js/core/kit.js";
  *
+ * Also: `colorChoices(app.colors)` for the visitor's colour swatches, and
+ * `challengeCard()` for a challenge question (see challenge.js).
+ *
  * Build every element with `el()` (or textContent). Never assign answer,
  * document, or owner text to innerHTML: it is untrusted.
  */
 
 export { announce, clear, el, prefersReducedMotion, qs, qsa, scrollToEnd } from "./dom.js";
+export { challengeCard } from "./challenge.js";
 export { icon, ICON_NAMES } from "./icons.js";
-export { applyConfiguredTheme, applyTheme, createThemePicker, currentTheme, THEMES } from "./theme.js";
+export { applyAccent, colorChoices, createThemePicker, currentTheme } from "./theme.js";
 
 /**
  * Whether a URL may go in an href: http(s) and mailto only.

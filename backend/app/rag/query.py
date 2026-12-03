@@ -172,7 +172,7 @@ class RAGService:
         registry_docs: dict[str, dict],
         must_beat: float | None = None,
     ):
-        """The locked level that holds *strong* evidence for this question, if any.
+        """The closed tier that holds *strong* evidence for this question, if any.
 
         "There's more of that further in" is only true if there *is* more of
         that further in, so the locked corpus is judged by exactly the same
@@ -181,9 +181,11 @@ class RAGService:
 
         Nothing retrieved here reaches the visitor or a generator. The text,
         scores, ids, and filenames are all discarded; the only thing that
-        survives is *which* level matched, and a visitor can already see every
-        non-secret level on the map. Secret levels are excluded outright —
-        being unmentionable is the point of them.
+        survives is *which* tier matched, and only listed challenge tiers are
+        probed — tiers any visitor can already see and choose to explore.
+        Invitation tiers, unlisted tiers, and documents meant for one
+        invitation are excluded outright: being unmentionable is the point of
+        them.
 
         `must_beat` is the evidence score of the best *accessible* answer, when
         there is one. A locked level then only wins if its evidence is better
@@ -194,16 +196,19 @@ class RAGService:
             return None
 
         fallback = config.entry_level_id()
-        levels_by_id = {level.id: level for level in config.levels}
+        explorable = {
+            level.id: level
+            for level in config.ordered_levels()
+            if level.access == "challenge" and level.listed and level.gate_challenges()
+        }
         allowed = set(policy.allowed_document_ids)
 
         candidates: dict[str, str] = {}
         for doc_id, record in registry_docs.items():
-            if doc_id in allowed:
+            if doc_id in allowed or record.get("invitation_id"):
                 continue
-            level_id = record.get("level_id") or fallback
-            level = levels_by_id.get(level_id or "")
-            if level is None or level.visibility == "secret":
+            level = explorable.get(record.get("level_id") or fallback or "")
+            if level is None or level.id in policy.unlocked_level_ids:
                 continue
             candidates[doc_id] = level.id
 
@@ -237,16 +242,13 @@ class RAGService:
     def _gate_level_id(
         self, config: PortfolioConfig, policy: AccessPolicy, locked
     ) -> str | None:
-        """Which *unlocked* level's questions open `locked`.
+        """The tier whose questions open `locked`: the tier itself.
 
-        The challenge to offer belongs to a level the visitor already has, so
-        offering it leaks nothing — the locked level's own prompts are never
-        sent at all. If the rule points somewhere still closed, there is no
-        single next step to hand them and the message stands on its own.
+        Its questions are public by design — they are how a visitor explores
+        it — so offering them leaks nothing about its documents.
         """
-        gate_id = locked.unlock.level_id
-        if gate_id and gate_id in policy.unlocked_level_ids:
-            return gate_id
+        if locked.access == "challenge" and locked.gate_challenges():
+            return locked.id
         return None
 
     def _unknown_reply(
@@ -347,9 +349,9 @@ class RAGService:
         provider: str,
     ) -> QueryResponse:
         message = (
-            f"There's more of that further in — it sits in “{locked.name}”, "
-            "which you haven't opened yet. Answer its challenge and ask me "
-            "again."
+            f"There's more on that in “{locked.name}”, an optional part of "
+            "this portfolio you haven't opened yet. Answer its questions and "
+            "ask me again."
         )
         return self._respond(
             message,
@@ -670,12 +672,4 @@ class RAGService:
             state="answered",
             actions=self._actions(config, question, answer.resources),
             evidence=evidence_state,
-        )
-
-    def retrieve_for_grading(
-        self, question: str, policy: AccessPolicy, top_k: int = 3
-    ) -> list[dict]:
-        """Retrieval used by challenge grading; obeys the same access policy."""
-        return self.vector_store.query(
-            question, top_k=top_k, allowed_document_ids=policy.filter_for_store()
         )

@@ -219,9 +219,8 @@ def test_draft_builds_levels_only_for_buckets_that_got_content():
 
     keys = [level.key for level in draft.levels]
     assert keys == ["intro", "work", "craft", "backstage"]
-    # First level must always be a way in.
-    assert draft.levels[0].visibility == "public"
-    assert draft.levels[0].unlock_type == "always"
+    # The professional material is public; only the personal side is optional.
+    assert [level.access for level in draft.levels] == ["public", "public", "public", "challenge"]
 
 
 def test_draft_skips_levels_with_no_material():
@@ -230,12 +229,18 @@ def test_draft_skips_levels_with_no_material():
     assert [level.key for level in draft.levels] == ["intro"]
 
 
-def test_draft_chains_unlock_rules_through_included_levels_only():
+def test_draft_questions_belong_to_the_optional_tier_only():
     sections = extract.split_sections(RESUME, source="resume")
     draft = build_draft(sections, use_llm=False)
-    for level in draft.levels[1:]:
-        assert level.unlock_from in {l.key for l in draft.levels}
-        assert level.unlock_from != level.key
+    assert draft.questions
+    assert {q.level_key for q in draft.questions} == {"backstage"}
+
+
+def test_a_draft_without_personal_material_asks_no_questions():
+    sections = [s for s in extract.split_sections(RESUME, source="resume") if s.bucket != "backstage"]
+    draft = build_draft(sections, use_llm=False)
+    assert all(level.access == "public" for level in draft.levels)
+    assert draft.questions == []
 
 
 def test_heuristic_questions_only_come_from_observed_facts(monkeypatch):
@@ -247,7 +252,8 @@ def test_heuristic_questions_only_come_from_observed_facts(monkeypatch):
         source="github",
         facts={"repo_count": 7, "top_language": "Go", "languages": ["Go", "Shell"]},
     )
-    draft = build_draft([section], use_llm=False)
+    personal = extract.Section(title="Interests", content="Climbing.", bucket="backstage")
+    draft = build_draft([section, personal], use_llm=False)
     real = [q for q in draft.questions if q.include and q.prompt]
 
     number = next(q for q in real if q.type == "number")
@@ -335,9 +341,8 @@ def test_apply_creates_levels_documents_and_questions(store):
     from app.setup.apply import apply_draft
 
     draft = _draft()
-    # Enable one real question so unlock chaining survives.
     draft.questions.append(
-        DraftQuestion(key="q-intro", level_key="intro", type="yes_no",
+        DraftQuestion(key="q-extra", level_key="backstage", type="yes_no",
                       prompt="Do they work on backend systems?", expected="yes")
     )
     ingestion = FakeIngestion()
@@ -366,18 +371,20 @@ def test_apply_assigns_every_document_to_a_real_level(store):
         assert record["level_id"] in level_ids
 
 
-def test_apply_never_gates_a_level_behind_one_with_no_questions(store):
-    """Otherwise the import would produce a portfolio nobody can progress in."""
+def test_an_optional_tier_without_questions_stays_closed_and_says_so(store):
+    """Failing closed: an optional tier is never opened just because it has
+    no questions yet, and the owner is told why nobody can open it."""
     from app.setup.apply import apply_draft
 
     draft = _draft()
     for question in draft.questions:
         question.include = False
 
-    apply_draft(draft, store, ingestion := FakeIngestion(), mode="replace")
+    result = apply_draft(draft, store, ingestion := FakeIngestion(), mode="replace")
 
-    for level in store.load().levels:
-        assert level.unlock.type == "always"
+    optional = [level for level in store.load().levels if level.access == "challenge"]
+    assert optional and not optional[0].challenges
+    assert any("stays closed" in w for w in result.warnings)
     assert ingestion.ingested
 
 

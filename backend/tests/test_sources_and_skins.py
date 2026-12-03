@@ -91,7 +91,9 @@ def test_a_settings_change_leaves_the_other_switch_alone(client):
     owner.put("/api/v1/settings", json={"show_sources": False})
     owner.put("/api/v1/settings", json={"levels_enabled": False})
     settings = owner.get("/api/v1/settings").json()["settings"]
-    assert settings == {"levels_enabled": False, "show_sources": False}
+    assert {k: settings[k] for k in ("levels_enabled", "show_sources")} == {
+        "levels_enabled": False, "show_sources": False,
+    }
 
 
 def test_local_answers_name_no_other_files_when_sources_are_off():
@@ -136,29 +138,70 @@ def test_the_owner_can_only_choose_an_installed_skin(client):
     assert 'data-skin="shell"' in page
 
 
-def test_a_visitor_may_preview_a_skin_by_url_when_allowed(client):
-    page = client.get("/?skin=shell").text
+def visitor(client):
+    """A fresh client with no owner session."""
+    return client.__class__(client.app)
+
+
+def test_a_visitor_cannot_choose_the_skin(client):
+    page = visitor(client).get("/?skin=shell").text
+    assert 'data-skin="classic"' in page
+
+
+def test_the_owner_can_preview_any_skin_and_colour(client):
+    owner = as_owner(client)
+    page = owner.get("/?skin=shell&color=amber").text
     assert 'data-skin="shell"' in page
-    assert 'data-skin-default="classic"' in page
+    assert 'data-theme="amber"' in page
+    # A preview shows exactly what was asked for, not a saved visitor choice.
+    assert 'data-color-choice="false"' in page
+    # A colour the skin doesn't offer falls back to its first.
+    assert 'data-theme="phosphor"' in owner.get("/?skin=shell&color=midnight").text
 
 
-def test_the_owner_can_stop_visitors_switching(client):
+def test_a_visitor_colour_preview_is_ignored(client):
+    page = visitor(client).get("/?color=midnight").text
+    assert 'data-theme="editorial"' in page
+
+
+def test_the_page_lists_the_skins_colours_for_the_visitor(client):
+    page = visitor(client).get("/").text
+    assert 'data-colors="editorial minimal midnight playful terminal"' in page
+    assert 'data-color-choice="true"' in page
+
+
+def test_the_owner_can_fix_the_colours(client):
     owner = as_owner(client)
     branding = owner.get("/api/v1/branding").json()["branding"]
-    branding["allow_visitor_theme"] = False
+    branding["allow_visitor_colors"] = False
     owner.put("/api/v1/branding", json=branding)
+    assert 'data-color-choice="false"' in visitor(client).get("/").text
 
-    visitor = client.__class__(client.app)
-    page = visitor.get("/?skin=shell").text
-    assert 'data-skin="classic"' in page
-    assert 'data-skin-switch="false"' in page
-    # The owner can still preview any skin from the console.
-    assert 'data-skin="shell"' in owner.get("/?skin=shell").text
+
+def test_saving_a_skin_keeps_the_colour_consistent(client):
+    owner = as_owner(client)
+    branding = owner.get("/api/v1/branding").json()["branding"]
+    branding.update(skin="shell", theme="midnight")
+    saved = owner.put("/api/v1/branding", json=branding).json()["branding"]
+    assert saved["theme"] == "phosphor"
+
+    branding.update(theme="paper")
+    saved = owner.put("/api/v1/branding", json=branding).json()["branding"]
+    assert saved["theme"] == "paper"
+    assert 'data-theme="paper"' in visitor(client).get("/").text
+
+
+def test_an_old_visitor_theme_switch_becomes_the_colour_switch():
+    from app.portfolio.store import _migrate
+
+    data = _migrate({"branding": {"allow_visitor_theme": False, "theme": "dark"}})
+    assert data["branding"] == {"allow_visitor_colors": False, "theme": "midnight"}
 
 
 def test_an_unknown_or_hostile_skin_in_the_url_is_ignored(client):
+    owner = as_owner(client)
     for value in ("nope", "../admin", "<script>"):
-        page = client.get("/", params={"skin": value}).text
+        page = owner.get("/", params={"skin": value, "color": value}).text
         assert 'data-skin="classic"' in page
         assert "<script>\"" not in page
 
@@ -170,10 +213,42 @@ def test_a_deleted_skin_falls_back_to_the_default(tmp_path):
 def test_a_skin_folder_needs_a_valid_name_and_a_skin_js(tmp_path):
     (tmp_path / "good").mkdir()
     (tmp_path / "good" / "skin.js").write_text("export function mount() {}")
-    (tmp_path / "good" / "skin.json").write_text('{"name": "Good one", "palettes": true}')
+    (tmp_path / "good" / "skin.json").write_text('{"name": "Good one"}')
     (tmp_path / "no-js").mkdir()
     (tmp_path / "Bad_Name").mkdir()
     (tmp_path / "Bad_Name" / "skin.js").write_text("")
 
     skins = skin_service.list_skins(tmp_path)
-    assert [(s.id, s.name, s.palettes) for s in skins] == [("good", "Good one", True)]
+    assert [(s.id, s.name, s.colors) for s in skins] == [("good", "Good one", [])]
+
+
+def test_malformed_colour_schemes_are_skipped(tmp_path):
+    import json
+
+    (tmp_path / "paper").mkdir()
+    (tmp_path / "paper" / "skin.js").write_text("export function mount() {}")
+    colors = [
+        {"id": "light", "name": "Light", "swatch": "#123456"},
+        {"id": "light", "name": "Duplicate"},
+        {"id": "Bad Id"},
+        {"id": "dark", "swatch": "red; background:url(x)"},
+        "not an object",
+    ]
+    (tmp_path / "paper" / "skin.json").write_text(json.dumps({"colors": colors}))
+
+    skin = skin_service.skin_info("paper", tmp_path)
+    assert [(c.id, c.name, c.swatch) for c in skin.colors] == [
+        ("light", "Light", "#123456"),
+        ("dark", "Dark", ""),
+    ]
+    assert skin_service.resolve_color(skin, "dark") == "dark"
+    assert skin_service.resolve_color(skin, "gone") == "light"
+
+
+def test_every_installed_skin_has_a_valid_manifest():
+    for skin in skin_service.list_skins():
+        manifest = skin_service.SKINS_DIR / skin.id / "skin.json"
+        assert manifest.is_file(), skin.id
+        assert skin.description, skin.id
+        for file in ("skin.js", "skin.css"):
+            assert (skin_service.SKINS_DIR / skin.id / file).is_file(), (skin.id, file)

@@ -15,7 +15,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.portfolio.models import LevelVisibility, QuestionOption, QuestionType
+from app.portfolio.models import AccessType, QuestionOption, QuestionType
 
 SourceKind = Literal["resume", "github", "linkedin", "text"]
 
@@ -58,17 +58,19 @@ class DraftQuestion(BaseModel):
 
 
 class DraftLevel(BaseModel):
-    """A level the wizard proposes, flattened for easy editing in the UI."""
+    """A tier the wizard proposes, flattened for easy editing in the UI.
+
+    The professional material is drafted public. Personal material becomes an
+    optional tier, opened by questions about the public portfolio.
+    """
 
     key: str = Field(..., min_length=1, max_length=64)
     name: str = Field(..., min_length=1, max_length=80)
     subtitle: str = Field(default="", max_length=120)
     description: str = Field(default="", max_length=600)
     order: int = 0
-    visibility: LevelVisibility = "gated"
-    unlock_type: str = "challenges"
-    unlock_from: str | None = None
-    required_correct: int = Field(default=2, ge=1, le=50)
+    access: AccessType = "public"
+    required_correct: int = Field(default=1, ge=1, le=50)
     include: bool = True
 
 

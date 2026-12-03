@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.llm.base import Answer  # noqa: E402
 from app.llm.local_provider import LocalProvider  # noqa: E402
 from app.portfolio.models import (  # noqa: E402
-    Challenge, ContactLink, Footer, Level, PortfolioConfig, PortfolioSettings, UnlockRule,
+    Challenge, ContactLink, Footer, Level, PortfolioConfig, PortfolioSettings,
 )
 from app.portfolio.progress import Progress  # noqa: E402
 from app.rag import evidence  # noqa: E402
@@ -38,8 +38,8 @@ DOCS = {"open-doc": "open", "deep-doc": "deep", "secret-doc": "hidden"}
 
 
 class Registry:
-    def documents_for_levels(self, level_ids, fallback_level_id):
-        return [d for d, lv in DOCS.items() if lv in level_ids]
+    def list_documents(self):
+        return [{"id": d, "level_id": lv} for d, lv in DOCS.items()]
 
 
 class Store:
@@ -69,13 +69,10 @@ def config(levels_enabled=True, contacts=None) -> PortfolioConfig:
         settings=PortfolioSettings(levels_enabled=levels_enabled),
         footer=Footer(contacts=contacts or []),
         levels=[
-            Level(id="open", name="Open", order=1, visibility="public",
-                  unlock=UnlockRule(type="always"),
+            Level(id="open", name="Open", order=1, access="public"),
+            Level(id="deep", name="Deep", order=2, access="challenge",
                   challenges=[Challenge(id="q", type="yes_no", prompt="?", expected="yes")]),
-            Level(id="deep", name="Deep", order=2,
-                  unlock=UnlockRule(type="challenges", level_id="open")),
-            Level(id="hidden", name="Hidden", order=3, visibility="secret",
-                  unlock=UnlockRule(type="previous_level", level_id="deep")),
+            Level(id="hidden", name="Hidden", order=3, access="invitation"),
         ],
     )
 
@@ -248,7 +245,9 @@ def test_knowledge_mode_searches_everything_and_never_probes_locks(monkeypatch):
     reply, _, store = ask("What did they do as an intern?", hits, monkeypatch, cfg=config(levels_enabled=False))
     assert reply.state == "answered"
     assert [s.document_id for s in reply.sources] == ["deep-doc"]
-    assert store.filters == [None]  # one unrestricted search, no locked probe
+    # One search, no locked probe: open and challenge tiers are searchable,
+    # but an invitation tier stays closed even in knowledge mode.
+    assert store.filters == [["open-doc", "deep-doc"]]
 
 
 # ------------------------------------------- provider and citation boundary ---

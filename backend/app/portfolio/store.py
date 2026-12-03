@@ -18,10 +18,10 @@ from pathlib import Path
 from app.config import ROOT_DIR, settings
 from app.portfolio.defaults import default_config
 from app.portfolio.models import (
-    THEMES,
     Branding,
     Footer,
     Owner,
+    SCHEMA_VERSION,
     PortfolioConfig,
     PortfolioSettings,
 )
@@ -62,13 +62,21 @@ def _migrate(data: dict) -> dict:
         theme = branding.get("theme")
         if theme in THEME_ALIASES:
             branding["theme"] = THEME_ALIASES[theme]
-        elif theme and theme not in THEMES:
-            branding["theme"] = "editorial"
+
+        # Visitors used to be able to switch the whole theme; now they may
+        # only change its colours.
+        legacy_choice = branding.pop("allow_visitor_theme", None)
+        if legacy_choice is not None and "allow_visitor_colors" not in branding:
+            branding["allow_visitor_colors"] = bool(legacy_choice)
     return data
 
 
 class PortfolioStore:
-    """Single source of truth for branding, levels, and challenges."""
+    """Single source of truth for branding, tiers, and questions.
+
+    Kept in a JSON file. `app.db.sql_portfolio.SqlPortfolioStore` keeps the
+    same thing in the database; only `_read_data` and `_write` differ.
+    """
 
     def __init__(self, directory: Path | None = None) -> None:
         self.directory = directory or settings.portfolio_dir
@@ -120,14 +128,21 @@ class PortfolioStore:
         self.save(config)
         return config
 
+    def _read_data(self) -> dict | None:
+        """The stored config as plain data, or None when there is none yet."""
+        return self._read_json(self.path)
+
     def load(self) -> PortfolioConfig:
         if self._cache is not None:
             return self._cache
 
-        data = self._read_json(self.path)
+        data = self._read_data()
         if data is None:
             self._cache = self._bootstrap()
             return self._cache
+
+        if int(data.get("schema_version") or 1) < SCHEMA_VERSION:
+            self._backup_before_upgrade()
 
         try:
             self._cache = PortfolioConfig.model_validate(_migrate(data))
@@ -138,15 +153,39 @@ class PortfolioStore:
             log.error(
                 "%s is not valid and was ignored; serving built-in defaults "
                 "until it is fixed. %s",
-                self.path,
+                self.describe(),
                 exc,
             )
             self._cache = default_config()
         return self._cache
 
+    def _backup_before_upgrade(self) -> None:
+        """Keep the file as it was before its shape is upgraded.
+
+        The upgrade happens in memory on load; the file is only rewritten on
+        the next save. This copy is made once and never overwritten, so the
+        owner can always go back to exactly what they had.
+        """
+        backup = self.path.with_name(f"{CONFIG_FILE}.bak-v1")
+        if backup.exists():
+            return
+        try:
+            backup.write_bytes(self.path.read_bytes())
+            log.info("Saved %s before upgrading its tiers.", backup.name)
+        except OSError as exc:
+            log.warning("Couldn't back up %s before upgrading it: %s", self.path, exc)
+
     # -- persisting ------------------------------------------------------
 
+    def describe(self) -> str:
+        return str(self.path)
+
     def save(self, config: PortfolioConfig) -> PortfolioConfig:
+        self._write(config)
+        self._cache = config
+        return config
+
+    def _write(self, config: PortfolioConfig) -> None:
         # ensure_ascii=False keeps em-dashes, curly quotes, and non-Latin
         # scripts readable in the file. The config is documented as
         # hand-editable, so a wall of \uXXXX escapes would defeat that.
@@ -154,8 +193,6 @@ class PortfolioStore:
             json.dumps(config.model_dump(mode="json"), indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
-        self._cache = config
-        return config
 
     def save_branding(self, branding: Branding) -> PortfolioConfig:
         config = self.load()
@@ -182,12 +219,26 @@ class PortfolioStore:
         self._cache = None
 
 
-_store = PortfolioStore()
+def make_store() -> PortfolioStore:
+    """The database-backed store when DATABASE_URL is set, else the file."""
+    from app.db import get_database
+
+    if get_database() is not None:
+        from app.db.sql_portfolio import SqlPortfolioStore
+
+        return SqlPortfolioStore()
+    return PortfolioStore()
+
+
+_store: PortfolioStore | None = None
 
 
 def get_store() -> PortfolioStore:
+    global _store
+    if _store is None:
+        _store = make_store()
     return _store
 
 
 def load_config() -> PortfolioConfig:
-    return _store.load()
+    return get_store().load()

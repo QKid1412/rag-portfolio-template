@@ -11,7 +11,7 @@
  * simply carries on without persistence.
  */
 
-import { storageKey } from "./storage.js";
+import { storageKey, store } from "./storage.js";
 
 const KEY = storageKey("conversation");
 const VISITOR_KEY = storageKey("visitor");
@@ -27,7 +27,7 @@ const CONTEXT_TURNS = 6;
 
 function read() {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = store.getItem(KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     return parsed?.version === VERSION && Array.isArray(parsed.messages)
@@ -40,7 +40,7 @@ function read() {
 
 function write(messages) {
   try {
-    localStorage.setItem(
+    store.setItem(
       KEY,
       JSON.stringify({ version: VERSION, messages, updated: Date.now() })
     );
@@ -97,7 +97,7 @@ export class Conversation {
   clear() {
     this.messages = [];
     try {
-      localStorage.removeItem(KEY);
+      store.removeItem(KEY);
     } catch {
       /* nothing to do */
     }
@@ -105,22 +105,14 @@ export class Conversation {
 }
 
 /**
- * A random id this browser made up for itself.
- *
- * It exists so the owner can see that six questions were one person exploring
- * rather than six people bouncing. The server only ever stores a salted hash
- * of it, and it identifies a browser, not a human — clearing site data makes
- * a new one.
+ * Older pages kept a visitor id they made up themselves. The id now comes
+ * from the server, inside the signed progress token, so a page can't choose
+ * its own; the old one is simply removed.
  */
-export function visitorId() {
+export function forgetLegacyVisitorId() {
   try {
-    let id = localStorage.getItem(VISITOR_KEY);
-    if (!id) {
-      id = crypto.randomUUID();
-      localStorage.setItem(VISITOR_KEY, id);
-    }
-    return id;
+    store.removeItem(VISITOR_KEY);
   } catch {
-    return null; // Storage unavailable — the questions are logged without one.
+    /* nothing to do */
   }
 }

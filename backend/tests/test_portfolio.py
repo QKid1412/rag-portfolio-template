@@ -1,4 +1,4 @@
-"""Business-rule tests for access control, unlocking, and answer validation.
+"""Business-rule tests for access tiers, invitations, and answer validation.
 
 Run with:  python -m pytest backend/tests -q      (from the repository root)
 
@@ -9,6 +9,7 @@ stubbed, so the suite needs no API key, no model download, and no network.
 from __future__ import annotations
 
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -17,8 +18,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.llm.base import Answer, Verdict  # noqa: E402
 from app.llm.local_provider import LocalProvider  # noqa: E402
-from app.portfolio.challenges import ChallengeError, grade, public_challenges  # noqa: E402
+from app.portfolio.challenges import ChallengeError, get_hint, grade, public_challenges  # noqa: E402
 from app.portfolio.grading import grade_answer  # noqa: E402
+from app.portfolio.invitations import Invitation  # noqa: E402
 from app.portfolio.models import (  # noqa: E402
     Branding,
     Challenge,
@@ -28,14 +30,21 @@ from app.portfolio.models import (  # noqa: E402
     PortfolioConfig,
     PortfolioSettings,
     QuestionOption,
-    UnlockRule,
 )
 from app.portfolio.progress import Progress, decode, encode  # noqa: E402
-from app.portfolio.unlocking import resolve_unlocked, visible_levels  # noqa: E402
+from app.portfolio.unlocking import (  # noqa: E402
+    requirement_text,
+    resolve_access,
+    visible_levels,
+)
 from app.rag.access import build_policy  # noqa: E402
 
 
 # ------------------------------------------------------------- fixtures ---
+
+
+def resolve_unlocked(config, progress, invitations=None) -> set[str]:
+    return set(resolve_access(config, progress, invitations).open_tiers)
 
 
 class FakeProvider:
@@ -60,17 +69,17 @@ class FakeProvider:
 
 
 class FakeRegistry:
-    """Minimal registry double with the one method access control uses."""
+    """Minimal registry double: what access control reads."""
 
-    def __init__(self, documents: dict[str, str | None]) -> None:
-        # document_id -> level_id
+    def __init__(self, documents: dict[str, str | None], reserved: dict[str, str] | None = None):
+        # document_id -> tier id; document_id -> invitation id
         self.documents = documents
+        self.reserved = reserved or {}
 
-    def documents_for_levels(self, level_ids, fallback_level_id):
+    def list_documents(self):
         return [
-            doc_id
-            for doc_id, level_id in self.documents.items()
-            if (level_id or fallback_level_id) in level_ids
+            {"id": d, "level_id": lv, "invitation_id": self.reserved.get(d)}
+            for d, lv in self.documents.items()
         ]
 
 
@@ -79,22 +88,24 @@ def build_config(levels_enabled: bool = True) -> PortfolioConfig:
         settings=PortfolioSettings(levels_enabled=levels_enabled),
         branding=Branding(site_name="Test"),
         levels=[
+            Level(id="one", name="One", order=1, access="public"),
             Level(
-                id="one",
-                name="One",
-                order=1,
-                visibility="public",
-                unlock=UnlockRule(type="always"),
+                id="two",
+                name="Two",
+                order=2,
+                access="challenge",
+                required_correct=2,
                 challenges=[
                     Challenge(id="q1", type="yes_no", prompt="Yes?", expected="yes"),
                     Challenge(id="q2", type="number", prompt="How many?", expected="7"),
                 ],
             ),
             Level(
-                id="two",
-                name="Two",
-                order=2,
-                unlock=UnlockRule(type="challenges", level_id="one", required_correct=2),
+                id="three",
+                name="Three",
+                order=3,
+                access="challenge",
+                require_all=True,
                 challenges=[
                     Challenge(
                         id="q3",
@@ -109,26 +120,27 @@ def build_config(levels_enabled: bool = True) -> PortfolioConfig:
                 ],
             ),
             Level(
-                id="three",
-                name="Three",
-                order=3,
-                unlock=UnlockRule(type="previous_level", level_id="two"),
-            ),
-            Level(
                 id="secret",
                 name="Secret",
                 order=4,
-                visibility="secret",
-                unlock=UnlockRule(type="all_questions", level_id="two"),
+                access="challenge",
+                listed=False,
+                challenges=[Challenge(id="q4", type="yes_no", prompt="Sure?", expected="yes")],
             ),
+            Level(id="inner", name="Inner", order=5, access="invitation"),
         ],
     )
 
 
+DOCS = {
+    "doc1": "one", "doc2": "two", "doc3": "three", "doc4": "secret",
+    "doc5": None, "doc6": "inner", "doc7": "inner",
+}
+
+
 def registry() -> FakeRegistry:
-    return FakeRegistry(
-        {"doc1": "one", "doc2": "two", "doc3": "three", "doc4": "secret", "doc5": None}
-    )
+    # doc7 is in the inner tier but meant only for invitation "inv_a".
+    return FakeRegistry(dict(DOCS), reserved={"doc7": "inv_a"})
 
 
 def solved(**levels) -> Progress:
@@ -139,116 +151,296 @@ def solved(**levels) -> Progress:
     return progress
 
 
-# --------------------------------------------------- 1-3: access control ---
+def invitation(id_: str, tiers: list[str], **fields) -> Invitation:
+    return Invitation(
+        id=id_, label=id_, tier_ids=tiers, code_hash="x", created_at=int(time.time()), **fields
+    )
 
 
-def test_levels_off_makes_every_document_retrievable():
-    policy = build_policy(build_config(levels_enabled=False), registry(), Progress())
+INVITATIONS = [
+    invitation("inv_a", ["inner"]),
+    invitation("inv_b", ["inner"]),
+    invitation("inv_old", ["inner"], revoked_at=1),
+    invitation("inv_late", ["inner"], expires_at=1),
+    invitation("inv_two", ["two"]),
+]
+
+
+def holding(*ids: str, progress: Progress | None = None) -> Progress:
+    progress = progress or Progress()
+    for i in ids:
+        progress.add_invitation(i)
+    return progress
+
+
+def allowed(config, progress, invitations=INVITATIONS) -> set[str]:
+    return set(build_policy(config, registry(), progress, invitations).allowed_document_ids)
+
+
+# ------------------------------------------------------- access control ---
+
+
+def test_a_new_visitor_reads_only_public_documents():
+    policy = build_policy(build_config(), registry(), Progress(), INVITATIONS)
+    assert policy.unrestricted is False
+    # doc5 has no tier, so it belongs to the first public tier.
+    assert set(policy.allowed_document_ids) == {"doc1", "doc5"}
+
+
+def test_a_portfolio_without_tiers_is_unrestricted():
+    config = PortfolioConfig()
+    policy = build_policy(config, registry(), Progress())
     assert policy.unrestricted is True
     assert policy.filter_for_store() is None
 
 
-def test_levels_on_restricts_to_unlocked_documents():
-    policy = build_policy(build_config(), registry(), Progress())
-    assert policy.unrestricted is False
-    # doc5 is unassigned, so it falls back to the entry level and is allowed.
-    assert set(policy.allowed_document_ids) == {"doc1", "doc5"}
-    assert "doc2" not in policy.allowed_document_ids
-
-
 def test_locked_documents_cannot_be_reached_by_forging_progress():
     """A tampered token must not widen the retrieval scope."""
-    forged = decode("eyJzIjp7Im9uZSI6WyJxMSIsInEyIl19LCJpYXQiOjF9.notasignature")
-    policy = build_policy(build_config(), registry(), forged)
-    assert "doc2" not in policy.allowed_document_ids
-    assert set(policy.allowed_document_ids) == {"doc1", "doc5"}
+    forged = decode("eyJzIjp7InR3byI6WyJxMSIsInEyIl19LCJpYXQiOjF9.notasignature")
+    assert allowed(build_config(), forged) == {"doc1", "doc5"}
 
 
-def test_unlocking_widens_the_retrieval_scope():
-    progress = solved(one=["q1", "q2"])
-    policy = build_policy(build_config(), registry(), progress)
-    assert set(policy.allowed_document_ids) == {"doc1", "doc2", "doc5"}
-    assert "doc3" not in policy.allowed_document_ids
+def test_a_forged_invitation_id_opens_nothing():
+    """Invitation ids live in the signed token; one the store doesn't know,
+    or one typed into a request, grants nothing."""
+    progress = holding("inv_made_up")
+    assert allowed(build_config(), progress) == {"doc1", "doc5"}
+
+
+def test_answering_a_tiers_questions_opens_that_tier_only():
+    progress = solved(two=["q1", "q2"])
+    assert allowed(build_config(), progress) == {"doc1", "doc2", "doc5"}
+
+
+def test_a_tier_needs_its_required_number_of_answers():
+    assert "two" not in resolve_unlocked(build_config(), solved(two=["q1"]))
+    assert "two" in resolve_unlocked(build_config(), solved(two=["q1", "q2"]))
+
+
+def test_tiers_are_independent():
+    """Opening one challenge tier never requires another."""
+    unlocked = resolve_unlocked(build_config(), solved(three=["q3"]))
+    assert "three" in unlocked and "two" not in unlocked
+
+
+def test_answers_on_one_tier_do_not_count_for_another():
+    # q1 and q2 answered under the wrong tier id: no credit for "two".
+    assert "two" not in resolve_unlocked(build_config(), solved(three=["q1", "q2"]))
+
+
+def test_a_challenge_tier_without_questions_stays_closed():
+    config = build_config()
+    config.levels[1].challenges = []
+    assert "two" not in resolve_unlocked(config, solved(two=["q1", "q2"]))
+    assert allowed(config, Progress()) == {"doc1", "doc5"}
+
+
+def test_an_invitation_opens_its_tier_and_not_others():
+    progress = holding("inv_b")
+    docs = allowed(build_config(), progress)
+    assert "doc6" in docs
+    assert "doc2" not in docs and "doc4" not in docs
+
+
+def test_invitation_specific_documents_reach_only_that_invitation():
+    """Two people invited to the same tier don't see each other's documents."""
+    assert "doc7" in allowed(build_config(), holding("inv_a"))
+    assert "doc7" not in allowed(build_config(), holding("inv_b"))
+
+
+def test_revoked_and_expired_invitations_open_nothing():
+    for dead in ("inv_old", "inv_late"):
+        assert allowed(build_config(), holding(dead)) == {"doc1", "doc5"}, dead
+
+
+def test_revoking_an_invitation_closes_it_for_people_who_already_used_it():
+    progress = holding("inv_a")
+    live = [invitation("inv_a", ["inner"])]
+    assert "doc6" in allowed(build_config(), progress, live)
+    live[0].revoked_at = int(time.time())
+    assert "doc6" not in allowed(build_config(), progress, live)
+
+
+def test_an_invitation_can_open_a_challenge_tier_without_questions():
+    assert "doc2" in allowed(build_config(), holding("inv_two"))
+
+
+def test_invitation_tiers_stay_closed_in_knowledge_mode():
+    """Switching the questions off must never publish what was shared privately."""
+    config = build_config(levels_enabled=False)
+    policy = build_policy(config, registry(), Progress(), INVITATIONS)
+    assert policy.unrestricted is False
+    assert set(policy.allowed_document_ids) == {"doc1", "doc2", "doc3", "doc4", "doc5"}
+
+
+def test_knowledge_mode_without_private_content_searches_everything():
+    config = build_config(levels_enabled=False)
+    config.levels = [lv for lv in config.levels if lv.access != "invitation"]
+    policy = build_policy(config, FakeRegistry({"doc1": "one", "doc2": "two"}), Progress())
+    assert policy.unrestricted is True
+
+
+def test_a_document_whose_tier_was_deleted_stays_closed():
+    """A private document must never become public because its tier went away."""
+    config = build_config()
+    config.levels = [lv for lv in config.levels if lv.id != "inner"]
+    assert "doc6" not in allowed(config, holding("inv_a"))
+
+
+def test_unassigned_documents_stay_closed_without_a_public_tier():
+    config = build_config()
+    config.levels[0].access = "challenge"
+    assert config.entry_level_id() is None
+    assert "doc5" not in allowed(config, Progress())
 
 
 def test_empty_scope_never_falls_through_to_an_unfiltered_search():
-    config = build_config()
-    empty = FakeRegistry({})
-    policy = build_policy(config, empty, Progress())
+    policy = build_policy(build_config(), FakeRegistry({}), Progress())
     assert policy.is_empty is True
     assert policy.filter_for_store() == []  # an empty allow-list, not None
 
 
-# --------------------------------------------------------- 4-5: unlocking ---
+def test_the_client_cannot_choose_its_scope():
+    """Only the signed token and the server's stores decide access."""
+    import inspect
+
+    from app.models.schemas import QueryRequest
+
+    fields = set(QueryRequest.model_fields)
+    assert not fields & {"allowed_document_ids", "unlocked_level_ids", "invitations", "tiers"}
+    assert "progress" in inspect.signature(build_policy).parameters
 
 
-def test_correct_answers_unlock_the_next_level():
+# ---------------------------------------------------------- time limits ---
+
+
+def test_requirement_text_reads_plainly():
+    config = build_config()
+    text = {level.id: requirement_text(config, level) for level in config.levels}
+    assert text["one"] == "Open to everyone"
+    assert text["two"] == "Answer both questions"
+    assert text["three"] == "Answer the question"
+    assert text["inner"] == "By invitation"
+
+    four = Level(
+        id="four",
+        name="Four",
+        access="challenge",
+        required_correct=1,
+        access_days=1,
+        challenges=[
+            Challenge(id=f"x{i}", type="yes_no", prompt="?", expected="yes") for i in range(3)
+        ],
+    )
+    assert requirement_text(config, four) == "Answer 1 of 3 questions · open for 1 day"
+    four.require_all = True
+    assert requirement_text(config, four).startswith("Answer all 3 questions")
+    assert requirement_text(build_config(levels_enabled=False), four) == "Open"
+
+
+def test_time_limited_access_lapses():
+    config = build_config()
+    config.levels[1].access_days = 7
+    progress = solved(two=["q1", "q2"])
+    now = time.time()
+    progress.granted["two"] = int(now - 3 * 86400)
+    assert "two" in resolve_access(config, progress, now=now).open_tiers
+
+    progress.granted["two"] = int(now - 8 * 86400)
+    access = resolve_access(config, progress, now=now)
+    assert "two" not in access.open_tiers
+    assert "two" in access.expired_tiers
+
+
+def test_a_lapsed_tier_can_be_answered_again():
+    config = build_config()
+    config.levels[1].access_days = 1
+    progress = solved(two=["q1", "q2"])
+    progress.granted["two"] = int(time.time() - 3 * 86400)
+
+    grade(config, progress, "two", "q1", "yes")
+    result = grade(config, progress, "two", "q2", "7")
+    assert [lv.id for lv in result.newly_unlocked] == ["two"]
+    assert time.time() - progress.granted["two"] < 60
+
+
+# ---------------------------------------------------------------- answers ---
+
+
+def test_correct_answers_open_the_tier():
     config, progress = build_config(), Progress()
-    provider = FakeProvider()
 
-    grade(config, progress, "one", "q1", "yes")
-    result = grade(config, progress, "one", "q2", "7")
+    grade(config, progress, "two", "q1", "yes")
+    result = grade(config, progress, "two", "q2", "7")
 
     assert result.verdict.correct is True
     assert [level.id for level in result.newly_unlocked] == ["two"]
-    assert "two" in resolve_unlocked(config, progress.solved)
+    assert result.required_in_level == 2
+    assert "two" in progress.granted
 
 
-def test_incorrect_answers_do_not_unlock():
+def test_incorrect_answers_do_not_open():
     config, progress = build_config(), Progress()
-    result = grade(config, progress, "one", "q1", "no")
+    result = grade(config, progress, "two", "q1", "no")
     assert result.verdict.correct is False
     assert result.newly_unlocked == []
-    assert "two" not in resolve_unlocked(config, progress.solved)
+    assert "two" not in resolve_unlocked(config, progress)
 
 
-def test_previous_level_rule_requires_completing_that_level():
+def test_a_closed_tiers_questions_can_be_answered():
+    """They are the way in."""
+    result = grade(build_config(), Progress(), "three", "q3", "b")
+    assert [lv.id for lv in result.newly_unlocked] == ["three"]
+
+
+def test_only_challenge_tiers_have_answerable_questions():
     config = build_config()
-    unlocked = resolve_unlocked(config, solved(one=["q1", "q2"]).solved)
-    assert "three" not in unlocked
-
-    unlocked = resolve_unlocked(config, solved(one=["q1", "q2"], two=["q3"]).solved)
-    assert "three" in unlocked
-
-
-def test_attempting_a_locked_level_is_refused():
+    config.levels[0].challenges = [Challenge(id="p", type="yes_no", prompt="?", expected="yes")]
     with pytest.raises(ChallengeError):
-        grade(build_config(), Progress(), "two", "q3", "b")
+        grade(config, Progress(), "one", "p", "yes")
+    with pytest.raises(ChallengeError):
+        grade(config, Progress(), "inner", "anything", "yes")
+    with pytest.raises(ChallengeError):
+        get_hint(config, Progress(), "inner", "anything")
 
 
 def test_deleting_a_question_revokes_credit_for_it():
     """Progress is intersected with the live question list."""
     config = build_config()
-    progress = solved(one=["q1", "q2"])
-    assert "two" in resolve_unlocked(config, progress.solved)
+    progress = solved(two=["q1", "q2"])
+    assert "two" in resolve_unlocked(config, progress)
 
-    config.levels[0].challenges = [config.levels[0].challenges[0]]
-    assert "two" not in resolve_unlocked(config, progress.solved)
+    config.levels[1].challenges = [config.levels[1].challenges[0]]
+    config.levels[1].required_correct = 2
+    # Only one question is left, so "2 of them" now means all of them: q1.
+    assert "two" in resolve_unlocked(config, progress)
+    config.levels[1].challenges[0].id = "q9"
+    assert "two" not in resolve_unlocked(config, progress)
 
 
-def test_secret_levels_stay_off_the_map_until_unlocked():
+def test_unlisted_tiers_stay_off_the_map_until_open():
     config = build_config()
-    listed = [lv.id for lv in visible_levels(config, resolve_unlocked(config, {}))]
-    assert "secret" not in listed
+    listed = [lv.id for lv in visible_levels(config, resolve_access(config, Progress()))]
+    assert listed == ["one", "two", "three"]
 
-    progress = solved(one=["q1", "q2"], two=["q3"])
-    unlocked = resolve_unlocked(config, progress.solved)
-    assert "secret" in [lv.id for lv in visible_levels(config, unlocked)]
-
-
-def test_levels_off_unlocks_everything():
-    config = build_config(levels_enabled=False)
-    assert resolve_unlocked(config, {}) == {"one", "two", "three", "secret"}
+    progress = solved(secret=["q4"])
+    assert "secret" in [lv.id for lv in visible_levels(config, resolve_access(config, progress))]
 
 
-# ------------------------------------------------------------- 6: hints ---
+def test_invitation_tiers_are_listed_only_for_their_holders():
+    config = build_config()
+    access = resolve_access(config, holding("inv_a"), INVITATIONS)
+    assert "inner" in [lv.id for lv in visible_levels(config, access)]
+
+
+# -------------------------------------------------------------- hints ---
 
 
 def test_public_questions_never_leak_the_answer_or_the_hint():
     config = build_config()
-    config.levels[0].challenges[0].hint = "Look at the intro."
+    config.levels[1].challenges[0].hint = "Look at the intro."
 
-    public = public_challenges(config.levels[0], Progress())
+    public = public_challenges(config.levels[1], Progress())
     payload = [item.model_dump() for item in public]
 
     assert all("expected" not in item for item in payload)
@@ -256,9 +448,135 @@ def test_public_questions_never_leak_the_answer_or_the_hint():
     assert payload[0]["has_hint"] is True
 
     # Multiple choice sends options but never marks the correct one.
-    mc = public_challenges(config.levels[1], Progress())[0].model_dump()
+    mc = public_challenges(config.levels[2], Progress())[0].model_dump()
     assert {o["id"] for o in mc["options"]} == {"a", "b"}
     assert "expected" not in mc
+
+
+def test_public_tiers_offer_no_questions():
+    config = build_config()
+    config.levels[0].challenges = [Challenge(id="p", type="yes_no", prompt="?", expected="yes")]
+    assert public_challenges(config.levels[0], Progress()) == []
+
+
+# ------------------------------------------------------- legacy configs ---
+
+
+LEGACY = {
+    "settings": {"levels_enabled": True},
+    "levels": [
+        {"id": "surface", "name": "Surface", "order": 1, "visibility": "public",
+         "unlock": {"type": "always"},
+         "challenges": [{"id": "s1", "type": "yes_no", "prompt": "?", "expected": "yes"},
+                        {"id": "s2", "type": "yes_no", "prompt": "?", "expected": "no"}]},
+        {"id": "work", "name": "Work", "order": 2,
+         "unlock": {"type": "challenges", "level_id": "surface", "required_correct": 2},
+         "challenges": [{"id": "w1", "type": "yes_no", "prompt": "?", "expected": "yes"}]},
+        {"id": "deep", "name": "Deep", "order": 3, "visibility": "secret",
+         "unlock": {"type": "previous_level", "level_id": "work"},
+         "challenges": [{"id": "d1", "type": "yes_no", "prompt": "?", "expected": "yes"}]},
+        {"id": "orphan", "name": "Orphan", "order": 4,
+         "unlock": {"type": "challenges", "level_id": "gone"}},
+    ],
+}
+
+
+def test_a_legacy_config_upgrades_to_tiers():
+    config = PortfolioConfig.model_validate(LEGACY)
+    tiers = {lv.id: lv for lv in config.levels}
+
+    assert config.schema_version == 2
+    assert tiers["surface"].access == "public"
+    # Each gated level now carries the questions that used to open it.
+    assert tiers["work"].access == "challenge"
+    assert [c.id for c in tiers["work"].challenges] == ["s1", "s2"]
+    assert tiers["work"].required_correct == 2
+    assert tiers["deep"].access == "challenge" and tiers["deep"].require_all
+    assert [c.id for c in tiers["deep"].gate_challenges()] == ["w1"]
+    assert tiers["deep"].listed is False
+    # A rule pointing nowhere fails closed: a tier with no way in.
+    assert tiers["orphan"].access == "challenge" and tiers["orphan"].challenges == []
+    assert tiers["orphan"].required_count() == 0
+    # Questions nothing depended on are kept, switched off.
+    assert [(c.id, c.enabled) for c in tiers["deep"].challenges if c.id == "d1"] == [
+        ("d1", False)
+    ]
+
+
+def test_old_progress_tokens_keep_their_credit():
+    config = PortfolioConfig.model_validate(LEGACY)
+    # Answers recorded under the level the questions used to live on.
+    old = solved(surface=["s1", "s2"])
+    assert "work" in resolve_unlocked(config, old)
+    assert "deep" not in resolve_unlocked(config, old)
+    assert "deep" in resolve_unlocked(config, solved(surface=["s1", "s2"], work=["w1"]))
+
+
+def test_a_legacy_file_is_backed_up_before_it_is_rewritten(tmp_path):
+    import json
+
+    from app.portfolio.store import PortfolioStore
+
+    (tmp_path / "portfolio.json").write_text(json.dumps(LEGACY), encoding="utf-8")
+    store = PortfolioStore(directory=tmp_path)
+    config = store.load()
+    store.save(config)
+
+    backup = tmp_path / "portfolio.json.bak-v1"
+    assert json.loads(backup.read_text(encoding="utf-8")) == LEGACY
+    assert json.loads((tmp_path / "portfolio.json").read_text())["schema_version"] == 2
+
+    # The backup is never overwritten by later loads.
+    store.invalidate()
+    store.load()
+    assert json.loads(backup.read_text(encoding="utf-8")) == LEGACY
+
+
+def test_an_old_level_list_sent_to_the_api_is_upgraded_as_a_whole():
+    from app.models.schemas import LevelsUpdateRequest
+
+    request = LevelsUpdateRequest.model_validate({"levels": LEGACY["levels"]})
+    work = next(lv for lv in request.levels if lv.id == "work")
+    assert [c.id for c in work.challenges] == ["s1", "s2"]
+
+
+# ------------------------------------------------------- progress token ---
+
+
+def test_progress_tokens_round_trip_and_resist_tampering():
+    progress = solved(two=["q1", "q2"])
+    progress.add_invitation("inv_a")
+    progress.granted["two"] = 1234567890
+    token = encode(progress)
+
+    decoded = decode(token)
+    assert decoded.solved == {"two": ["q1", "q2"]}
+    assert decoded.invitations == ["inv_a"]
+    assert decoded.granted == {"two": 1234567890}
+    assert decoded.visitor_id == progress.visitor_id != ""
+    assert decode(token[:-4] + "0000").solved == {}
+    assert decode(token[:-4] + "0000").invitations == []
+    assert decode("garbage").solved == {}
+    assert decode(None).solved == {}
+
+
+def test_format_1_tokens_are_still_accepted():
+    import base64
+    import json
+
+    from app.portfolio.progress import _sign
+
+    body = json.dumps({"s": {"one": ["q1"]}, "iat": int(time.time())}, separators=(",", ":"))
+    payload = base64.urlsafe_b64encode(body.encode()).decode().rstrip("=")
+    decoded = decode(f"{payload}.{_sign(payload)}")
+    assert decoded.solved == {"one": ["q1"]}
+    assert decoded.invitations == [] and decoded.visitor_id == ""
+
+
+def test_the_visitor_id_comes_from_the_server():
+    first = decode(encode(Progress()))
+    assert first.visitor_id
+    assert decode(encode(first)).visitor_id == first.visitor_id
 
 
 # ----------------------------------------------------- 7-10: validation ---
@@ -376,19 +694,6 @@ def test_footer_hides_disabled_contacts_and_keeps_order():
     assert [c.label for c in footer.visible_contacts()] == ["A", "B"]
 
 
-# -------------------------------------------------------- progress token ---
-
-
-def test_progress_tokens_round_trip_and_resist_tampering():
-    progress = solved(one=["q1", "q2"])
-    token = encode(progress)
-
-    assert decode(token).solved == {"one": ["q1", "q2"]}
-    assert decode(token[:-4] + "0000").solved == {}
-    assert decode("garbage").solved == {}
-    assert decode(None).solved == {}
-
-
 # ------------------------------------------------ local processor intact ---
 
 
@@ -451,80 +756,80 @@ def test_local_provider_quotes_the_part_of_a_passage_that_matches():
 # ------------------------------------------- enable / disable (§8, §11, §19) ---
 
 
-def test_disabled_levels_disappear_from_every_guest_path():
+def test_disabled_tiers_disappear_from_every_guest_path():
     config = build_config()
     config.levels[1].enabled = False  # "two"
 
     assert "two" not in {lv.id for lv in config.ordered_levels()}
     assert config.level("two") is None
-    assert "two" not in resolve_unlocked(config, solved(one=["q1", "q2"]).solved)
-    assert "two" not in {lv.id for lv in visible_levels(config, resolve_unlocked(config, {}))}
+    assert "two" not in resolve_unlocked(config, solved(two=["q1", "q2"]))
+    assert "two" not in {
+        lv.id for lv in visible_levels(config, resolve_access(config, Progress()))
+    }
+    with pytest.raises(ChallengeError):
+        grade(config, Progress(), "two", "q1", "yes")
 
 
-def test_admin_still_sees_disabled_levels():
-    """Otherwise you could disable a level and never turn it back on."""
+def test_admin_still_sees_disabled_tiers():
+    """Otherwise you could disable a tier and never turn it back on."""
     config = build_config()
     config.levels[1].enabled = False
     assert "two" in {lv.id for lv in config.all_levels()}
 
 
-def test_documents_in_a_disabled_level_become_unretrievable():
+def test_documents_in_a_disabled_tier_become_unretrievable():
     """Disabling is how you take knowledge offline without deleting it."""
     config = build_config()
-    progress = solved(one=["q1", "q2"])
-
-    before = build_policy(config, registry(), progress)
-    assert "doc2" in before.allowed_document_ids
+    progress = solved(two=["q1", "q2"])
+    assert "doc2" in allowed(config, progress)
 
     config.levels[1].enabled = False
-    after = build_policy(config, registry(), progress)
-    assert "doc2" not in after.allowed_document_ids
+    assert "doc2" not in allowed(config, progress)
 
 
-def test_unassigned_documents_fall_back_to_the_first_enabled_level():
+def test_unassigned_documents_fall_back_to_the_first_enabled_public_tier():
     config = build_config()
-    config.levels[0].enabled = False  # disable the entry level
-
-    # "one" is gone, so the entry level is now the next enabled one.
-    assert config.entry_level_id() == "two"
+    assert config.entry_level_id() == "one"
+    config.levels[0].enabled = False
+    # No other public tier: unassigned documents stay closed.
+    assert config.entry_level_id() is None
 
 
 def test_disabled_questions_are_hidden_and_stop_counting():
     config = build_config()
-    level = config.levels[0]
+    level = config.levels[1]
 
     assert len(public_challenges(level, Progress())) == 2
-    assert "two" in resolve_unlocked(config, solved(one=["q1", "q2"]).solved)
-
     level.challenges[1].enabled = False
     assert [c.id for c in public_challenges(level, Progress())] == ["q1"]
-
-    # required_correct is 2, but only one question is live, so it can't be met.
-    assert "two" not in resolve_unlocked(config, solved(one=["q1", "q2"]).solved)
+    # Two required, one live: the requirement caps at what exists, so q1 opens it.
+    assert "two" in resolve_unlocked(config, solved(two=["q1"]))
+    assert "two" not in resolve_unlocked(config, solved(two=["q2"]))
 
 
 def test_a_disabled_question_cannot_be_answered():
     config = build_config()
-    config.levels[0].challenges[0].enabled = False
+    config.levels[1].challenges[0].enabled = False
 
     with pytest.raises(ChallengeError, match="doesn't exist"):
-        grade(config, Progress(), "one", "q1", "yes")
+        grade(config, Progress(), "two", "q1", "yes")
 
 
 def test_re_enabling_a_question_restores_credit_for_it():
     """Progress is ignored while disabled, not discarded."""
     config = build_config()
-    progress = solved(one=["q1", "q2"])
-    config.levels[0].challenges[1].enabled = False
-    assert "two" not in resolve_unlocked(config, progress.solved)
+    progress = solved(two=["q2"])
+    config.levels[1].challenges[1].enabled = False
+    assert "two" not in resolve_unlocked(config, progress)
 
-    config.levels[0].challenges[1].enabled = True
-    assert "two" in resolve_unlocked(config, progress.solved)
+    config.levels[1].challenges[1].enabled = True
+    config.levels[1].required_correct = 1
+    assert "two" in resolve_unlocked(config, progress)
 
 
 def test_question_order_controls_display_sequence():
     config = build_config()
-    level = config.levels[0]
+    level = config.levels[1]
     level.challenges[0].order, level.challenges[1].order = 2, 1
     assert [c.id for c in public_challenges(level, Progress())] == ["q2", "q1"]
 
@@ -646,11 +951,10 @@ def test_locked_portfolio_says_locked_not_empty():
     from app.rag.query import RAGService
 
     config = build_config()
-    # The answer exists and is relevant — it just sits behind a locked level.
+    # The answer exists and is relevant — it just sits in a closed tier.
     service = RAGService(vector_store=StubStore(hits=[stub_hit("doc2")]))
-    # Documents exist, but every one of them sits in a level that is locked.
-    registry = FakeRegistry({"doc2": "two", "doc3": "three"})
-    policy = build_policy(config, registry, Progress())
+    registry_ = FakeRegistry({"doc2": "two", "doc3": "three"})
+    policy = build_policy(config, registry_, Progress())
 
     reply = service.query(
         "anything?",
@@ -662,37 +966,51 @@ def test_locked_portfolio_says_locked_not_empty():
     assert "haven't opened" in reply.answer.lower()
 
 
-def test_no_results_points_at_the_next_locked_level_but_never_a_secret_one():
+def test_closed_evidence_names_a_listed_challenge_tier_never_a_private_one():
     from app.rag.query import RAGService
 
     config = build_config()
-    # Both locked levels hold something that matches. Only the non-secret one
-    # may be named.
+    # Every closed tier holds something that matches. Only the listed
+    # challenge tier may be named.
     service = RAGService(
-        vector_store=StubStore(hits=[stub_hit("doc2"), stub_hit("doc4")])
+        vector_store=StubStore(
+            hits=[stub_hit("doc4"), stub_hit("doc6"), stub_hit("doc7"), stub_hit("doc2")]
+        )
     )
-    policy = build_policy(config, registry(), Progress())
+    policy = build_policy(config, registry(), Progress(), INVITATIONS)
 
     reply = service.query(
         "anything?",
         policy,
         config,
-        {"doc1": {"level_id": "one"}, "doc2": {"level_id": "two"},
-         "doc4": {"level_id": "secret"}},
+        {d: {"level_id": lv, "invitation_id": "inv_a" if d == "doc7" else None}
+         for d, lv in DOCS.items()},
     )
     assert reply.state == "locked"
-    assert "Two" in reply.answer          # the next locked level is named
-    assert "Secret" not in reply.answer   # the secret level never is
-    # The offered challenge is the unlocked level's, never the locked one's.
-    assert reply.challenge_level_id == "one"
+    assert "Two" in reply.answer
+    for private in ("Secret", "Inner"):
+        assert private not in reply.answer
+    # The questions offered are that tier's own.
+    assert reply.challenge_level_id == "two"
+    assert reply.sources == []
+
+
+def test_private_tiers_alone_never_produce_a_locked_reply():
+    from app.rag.query import RAGService
+
+    config = build_config()
+    service = RAGService(vector_store=StubStore(hits=[stub_hit("doc4"), stub_hit("doc6")]))
+    policy = build_policy(config, registry(), Progress(), INVITATIONS)
+    reply = service.query(
+        "anything?", policy, config,
+        {"doc4": {"level_id": "secret"}, "doc6": {"level_id": "inner"}},
+    )
+    assert reply.state != "locked"
+    assert reply.challenge_level_id is None
 
 
 def test_locked_is_never_claimed_for_knowledge_that_does_not_exist():
-    """"There's more, deeper in" must be true, not a way to avoid saying no.
-
-    Every locked level here is empty, so the only honest answer is that the
-    portfolio doesn't contain this — §19's unknown-versus-locked distinction.
-    """
+    """'There's more' must be true, not a way to avoid saying no."""
     from app.rag.query import RAGService
 
     config = build_config()
@@ -707,14 +1025,15 @@ def test_locked_is_never_claimed_for_knowledge_that_does_not_exist():
     assert reply.challenge_level_id is None
 
 
-def test_knowledge_mode_passes_no_filter_to_the_vector_store():
-    """Levels off must mean an unfiltered search, not a wide allow-list."""
+def test_knowledge_mode_without_private_tiers_passes_no_filter():
+    """Questions off, nothing private: an unfiltered search, not a wide allow-list."""
     from app.rag.query import RAGService
 
     config = build_config(levels_enabled=False)
+    config.levels = [lv for lv in config.levels if lv.access != "invitation"]
     store = StubStore()
     service = RAGService(vector_store=store)
-    policy = build_policy(config, registry(), Progress())
+    policy = build_policy(config, FakeRegistry({"doc1": "one"}), Progress())
 
     service.query("anything?", policy, config, {"doc1": {}})
     assert store.last_filter is None

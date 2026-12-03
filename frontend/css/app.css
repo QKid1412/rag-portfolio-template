@@ -229,12 +229,6 @@ textarea { min-height: 5rem; resize: vertical; line-height: 1.5; }
   width: 0.875rem; height: 0.875rem; border-radius: 50%;
   border: 1px solid var(--color-border); flex: none;
 }
-.theme-swatch-skin { border-radius: 3px; background: var(--color-surface-raised); }
-.theme-menu-label {
-  padding: 0.5rem 0.6rem 0.25rem;
-  font-family: var(--font-mono); font-size: 0.6875rem;
-  letter-spacing: 0.12em; text-transform: uppercase; color: var(--color-muted);
-}
 
 /* Two-column workspace */
 .workspace {
@@ -260,23 +254,7 @@ textarea { min-height: 5rem; resize: vertical; line-height: 1.5; }
 
 .rail-header { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-sm); }
 
-.progress-block { display: flex; flex-direction: column; gap: var(--space-sm); }
-.progress-meta { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-sm); }
 .progress-count { font-family: var(--font-mono); font-size: 0.8125rem; color: var(--color-muted); }
-
-.progress-track {
-  height: 4px;
-  background: var(--color-surface-raised);
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  overflow: hidden;
-}
-.progress-fill {
-  height: 100%;
-  background: var(--color-accent);
-  border-radius: 999px;
-  transition: width var(--transition-reveal);
-}
 
 .level-list { display: flex; flex-direction: column; gap: var(--space-sm); }
 
@@ -313,7 +291,6 @@ textarea { min-height: 5rem; resize: vertical; line-height: 1.5; }
 .level-card.is-active { border-color: var(--color-accent); }
 
 .level-top { display: flex; align-items: center; gap: var(--space-sm); }
-.level-index { font-family: var(--font-mono); font-size: 0.6875rem; color: var(--color-muted); }
 .level-status-icon { margin-left: auto; color: var(--color-muted); }
 .level-card.is-unlocked .level-status-icon { color: var(--color-accent); }
 .level-card.is-locked .level-status-icon { color: var(--color-locked); }
@@ -333,7 +310,6 @@ textarea { min-height: 5rem; resize: vertical; line-height: 1.5; }
   font-size: 0.75rem; color: var(--color-muted); margin-top: 0.15rem;
 }
 
-.level-challenge-progress { font-family: var(--font-mono); font-size: 0.6875rem; color: var(--color-muted); }
 
 /* ================================================================== chat === */
 
@@ -531,7 +507,6 @@ textarea { min-height: 5rem; resize: vertical; line-height: 1.5; }
 }
 .challenge-card.is-solved { border-color: var(--color-success); }
 
-.challenge-head { display: flex; align-items: flex-start; gap: var(--space-sm); }
 .challenge-prompt { font-size: 0.9375rem; }
 .challenge-solved-flag { display: flex; align-items: center; gap: 0.35rem; color: var(--color-success); font-size: 0.8125rem; }
 .challenge-hint { font-size: 0.8125rem; color: var(--color-muted); display: flex; gap: 0.375rem; align-items: flex-start; }

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="{{palette}}" data-skin="{{skin}}" data-skin-default="{{skin_default}}" data-skin-switch="{{skin_switch}}" data-skin-pinned="{{skin_pinned}}">
+<html lang="en" data-theme="{{palette}}" data-skin="{{skin}}" data-colors="{{colors}}" data-color-choice="{{color_choice}}" data-accent="{{accent}}" data-density="{{density}}" data-width="{{width}}" data-sidebar="{{sidebar}}" data-motion="{{motion}}" data-background="{{background}}" data-preview="{{preview}}">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -18,21 +18,23 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet" />
 
-  <!-- Colour palettes (used by skins that opt in) and the page base. The
-       skin's own skin.css is added by /static/js/boot.js. -->
+  <!-- The page base, and Classic's colour palettes (other skins ignore
+       them). The skin's own skin.css is added by /static/js/boot.js. -->
   <link rel="stylesheet" href="/static/css/tokens.css" />
   <link rel="stylesheet" href="/static/css/base.css" />
 
   <script>
-    // Before first paint: the visitor's own skin and palette, when the owner
-    // lets visitors choose. Kept inline and tiny so nothing flashes.
+    // Before first paint: the visitor's own colour scheme for this theme,
+    // when the owner allows it and the theme offers it. Only the owner
+    // chooses the theme itself. Kept inline and tiny so nothing flashes.
     try {
       var d = document.documentElement.dataset;
-      if (d.skinSwitch === "true") {
-        var s = localStorage.getItem("portfolio.skin");
-        if (d.skinPinned !== "true" && s && /^[a-z0-9][a-z0-9-]{0,31}$/.test(s)) d.skin = s;
-        var t = localStorage.getItem("portfolio.theme");
-        if (t) d.theme = t;
+      d.themeDefault = d.theme;
+      if (d.colorChoice === "true") {
+        var c = localStorage.getItem("portfolio.color." + d.skin);
+        // Classic's palettes were once saved under a single key.
+        if (!c && d.skin === "classic") c = localStorage.getItem("portfolio.theme");
+        if (c && (" " + d.colors + " ").indexOf(" " + c + " ") >= 0) d.theme = c;
       }
     } catch (e) {}
   </script>

@@ -1,4 +1,4 @@
-/** Documents section: upload, assign to a level, rename, reorder, delete. */
+/** Documents section: upload, assign to a tier, rename, reorder, retry, download, delete. */
 
 import { api, formatBytes } from "../core/api.js";
 import { clear, el } from "../core/dom.js";
@@ -14,13 +14,27 @@ import {
 } from "./shared.js";
 
 const ACCEPT = ".pdf,.docx,.txt,.md";
+const STATUS_LABEL = {
+  pending: "waiting",
+  uploading: "storing",
+  processing: "indexing",
+  ready: "ready",
+  failed: "failed",
+};
 
 export async function renderDocuments(mount) {
   const list = el("div", { className: "doc-list" }, [skeletonList(3)]);
+  // Shown when documents are missing from the search index (a host that
+  // wiped its disk) or a rebuild is running.
+  const notice = el("div", { attrs: { "aria-live": "polite" } });
+  let missing = new Set();
   const uploadLevel = el("select");
   const status = el("p", { className: "small muted", attrs: { "aria-live": "polite" } });
 
   let levels = [];
+  let invitations = [];
+  const ACCESS_LABEL = { public: "public", challenge: "optional", invitation: "invitation" };
+  const tierLabel = (level) => `${level.name} · ${ACCESS_LABEL[level.access] || level.access}`;
 
   const fileInput = el("input", {
     type: "file",
@@ -37,17 +51,24 @@ export async function renderDocuments(mount) {
     [
       icon("upload"),
       el("p", { text: "Drop a file here, or click to browse" }),
-      el("p", { className: "small muted", text: "PDF · DOCX · TXT · MD" }),
+      el("p", { className: "small muted", text: "PDF · DOCX · TXT · MD · up to 10 MB" }),
     ]
   );
 
   const upload = guarded(async (file) => {
     if (!file) return;
-    status.textContent = `Preparing “${file.name}” — extracting text and building the index…`;
-    const result = await api.uploadDocument(file, uploadLevel.value);
-    status.textContent = result.message;
-    toast(`Added ${result.document.filename}`);
-    fileInput.value = "";
+    status.textContent = `Preparing “${file.name}” — storing it, extracting text and building the index…`;
+    try {
+      const result = await api.uploadDocument(file, uploadLevel.value);
+      status.textContent = result.message;
+      if (result.document.status === "ready") toast(`Added ${result.document.filename}`);
+      else toast(result.message, "error");
+    } catch (error) {
+      status.textContent = "";
+      throw error;
+    } finally {
+      fileInput.value = "";
+    }
     await refresh();
   });
 
@@ -74,34 +95,73 @@ export async function renderDocuments(mount) {
     mount,
     panelHead(
       "Documents",
-      "Everything a visitor can ask about. A document is only searchable once the level it belongs to is unlocked."
+      "Everything a visitor can ask about. A document is searchable only by visitors who can open its tier. In an invitation tier you can also reserve a document for one invitation."
     ),
     el("div", { className: "card" }, [
       dropzone,
       fileInput,
       el("div", { className: "grid-2", style: "margin-top:1rem" }, [
-        field("Add to level", uploadLevel),
+        field("Add to tier", uploadLevel),
       ]),
       status,
     ]),
+    notice,
     list
   );
 
   async function refresh() {
-    const [levelsPayload, documentsPayload] = await Promise.all([
+    const [levelsPayload, documentsPayload, invitationsPayload, index] = await Promise.all([
       api.levels(),
       api.documents(),
+      api.invitations(),
+      api.indexStatus(),
     ]);
     levels = levelsPayload.levels;
+    invitations = invitationsPayload.invitations;
+    missing = new Set(index.missing);
+    renderNotice(index);
 
-    clear(
-      uploadLevel,
-      ...levels.map((level) =>
-        el("option", { value: level.id, text: `${level.name}${level.subtitle ? ` — ${level.subtitle}` : ""}` })
-      )
-    );
+    clear(uploadLevel, ...levels.map((level) => el("option", { value: level.id, text: tierLabel(level) })));
 
     renderList(documentsPayload.documents);
+  }
+
+  const rebuild = guarded(async () => {
+    clear(notice, el("div", { className: "card" }, [
+      el("p", { text: "Rebuilding the search index from the stored files…" }),
+    ]));
+    const result = await api.rebuildIndex();
+    const parts = [`Rebuilt ${result.rebuilt.length} of ${result.total}.`];
+    if (result.missing_files.length) parts.push(`${result.missing_files.length} original(s) missing.`);
+    if (result.errors.length) parts.push(`${result.errors.length} couldn't be rebuilt.`);
+    toast(parts.join(" "), result.missing_files.length || result.errors.length ? "error" : "success");
+    await refresh();
+  });
+
+  function renderNotice(index) {
+    if (index.running) {
+      clear(notice, el("div", { className: "card" }, [
+        el("p", { text: `Rebuilding the search index from the stored files: ${index.done} of ${index.total} done.` }),
+      ]));
+      return;
+    }
+    if (!index.missing.length) {
+      clear(notice);
+      return;
+    }
+    const count = index.missing.length;
+    clear(notice, el("div", { className: "card" }, [
+      el("p", {
+        text: `${count} document${count === 1 ? " is" : "s are"} missing from the search index, so visitors can't find ${count === 1 ? "it" : "them"}. This happens when the host wipes its disk; the originals are still stored.`,
+      }),
+      index.blocked
+        ? el("p", { className: "doc-error", text: index.blocked })
+        : el(
+            "button",
+            { type: "button", className: "btn btn-sm", style: "margin-top:0.75rem", on: { click: rebuild } },
+            [icon("refresh", { size: "sm" }), "Rebuild the index"]
+          ),
+    ]));
   }
 
   function renderList(documents) {
@@ -126,23 +186,55 @@ export async function renderDocuments(mount) {
       attrs: { "aria-label": `Display name for ${doc.filename}`, maxlength: "200" },
     });
 
+    // A document without a tier belongs to the first public one.
+    const entry = levels.find((level) => level.access === "public" && level.enabled !== false);
     const levelSelect = select(
-      levels.map((level) => ({ value: level.id, label: level.name })),
-      doc.level_id || levels[0]?.id
+      levels.map((level) => ({ value: level.id, label: tierLabel(level) })),
+      doc.level_id || entry?.id || levels[0]?.id
     );
-    levelSelect.setAttribute("aria-label", `Level for ${doc.filename}`);
+    levelSelect.setAttribute("aria-label", `Tier for ${doc.filename}`);
+
+    const reservedFor = invitations.find((item) => item.id === doc.invitation_id);
+    const inviteSelect = select(
+      [
+        { value: "", label: "Everyone who can open the tier" },
+        ...invitations
+          .filter((item) => item.status === "active" || item.id === doc.invitation_id)
+          .map((item) => ({
+            value: item.id,
+            label: `Only “${item.label}”${item.status === "active" ? "" : ` (${item.status})`}`,
+          })),
+      ],
+      doc.invitation_id || ""
+    );
+    inviteSelect.setAttribute("aria-label", `Who in the tier can read ${doc.filename}`);
+    const inviteField = field(
+      "Readable by",
+      inviteSelect,
+      "Reserve it for one invitation: other invited people won't see it."
+    );
+    const syncInviteField = () => {
+      const tier = levels.find((level) => level.id === levelSelect.value);
+      inviteField.hidden = !doc.invitation_id && tier?.access !== "invitation";
+    };
+    syncInviteField();
 
     const save = guarded(async () => {
       await api.updateDocument(doc.id, {
         display_name: nameInput.value.trim() || doc.filename,
         level_id: levelSelect.value,
+        invitation_id: inviteSelect.value,
       });
       toast("Document updated");
       await refresh();
     });
 
     nameInput.addEventListener("change", save);
-    levelSelect.addEventListener("change", save);
+    levelSelect.addEventListener("change", () => {
+      syncInviteField();
+      save();
+    });
+    inviteSelect.addEventListener("change", save);
 
     const move = guarded(async (delta) => {
       const ids = all.map((item) => item.id);
@@ -153,8 +245,15 @@ export async function renderDocuments(mount) {
       await refresh();
     });
 
+    const retry = guarded(async () => {
+      const result = await api.retryDocument(doc.id);
+      if (result.document.status === "ready") toast(`Indexed ${result.document.filename}`);
+      else toast(result.message, "error");
+      await refresh();
+    });
+
     const remove = guarded(async () => {
-      if (!confirm(`Remove “${doc.display_name || doc.filename}” from the index?`)) return;
+      if (!confirm(`Delete “${doc.display_name || doc.filename}”? Its file and its index entries are removed.`)) return;
       await api.deleteDocument(doc.id);
       toast("Document removed");
       await refresh();
@@ -165,15 +264,42 @@ export async function renderDocuments(mount) {
         el("div", { className: "doc-name", text: doc.filename }),
         el("div", {
           className: "doc-meta",
-          text: `${formatBytes(doc.size_bytes)} · ${doc.chunk_count} chunks · ${doc.status}`,
+          text: `${formatBytes(doc.size_bytes)} · ${doc.chunk_count} chunks · ${STATUS_LABEL[doc.status] || doc.status}${
+            reservedFor ? ` · only “${reservedFor.label}”` : doc.invitation_id ? " · reserved for a deleted invitation" : ""
+          }${missing.has(doc.id) ? " · not in the search index" : ""}`,
         }),
+        doc.status === "failed" && doc.error
+          ? el("p", { className: "doc-error", attrs: { role: "status" }, text: doc.error })
+          : null,
         doc.summary ? el("p", { className: "doc-summary", text: doc.summary }) : null,
         el("div", { className: "doc-controls" }, [
           field("Display name", nameInput),
-          field("Level", levelSelect),
+          field("Tier", levelSelect),
+          inviteField,
         ]),
       ]),
       el("div", { className: "doc-actions" }, [
+        doc.status === "failed"
+          ? el(
+              "button",
+              {
+                type: "button",
+                className: "btn btn-sm",
+                attrs: { "aria-label": `Retry indexing ${doc.filename}` },
+                on: { click: retry },
+              },
+              [icon("refresh", { size: "sm" }), "Retry"]
+            )
+          : null,
+        el(
+          "a",
+          {
+            className: "btn btn-ghost btn-sm",
+            href: api.documentFileUrl(doc.id),
+            attrs: { download: "", "aria-label": `Download ${doc.filename}` },
+          },
+          ["Download"]
+        ),
         el(
           "button",
           {

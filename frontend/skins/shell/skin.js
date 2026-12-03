@@ -1,8 +1,8 @@
 /**
  * Shell: the portfolio as a terminal.
  *
- * Type a question and press Enter, or a command: `help`, `levels`,
- * `unlock`, `cite 1`, `contact`, `theme`. Challenges run inline as a
+ * Type a question and press Enter, or a command: `help`, `ls`,
+ * `explore`, `invite <code>`, `cite 1`, `contact`, `color`. Challenges run inline as a
  * prompt. A different interface over the same `app` as every other skin —
  * see skins-guide.md for the contract.
  */
@@ -41,7 +41,7 @@ export function mount(root, app) {
     footer,
   ]);
   root.replaceChildren(shell);
-  applyAccent(app.branding.accent);
+  applyAccent(document.documentElement.dataset.accent);
 
   /* ------------------------------------------------------------ state -- */
 
@@ -80,10 +80,12 @@ export function mount(root, app) {
     });
   }
 
-  /** Print text a few characters at a time, unless motion is reduced. */
+  /** Print an answer; typed out a few characters at a time only when the
+   *  owner chose Standard motion and the visitor hasn't asked for less. */
   function typeOut(value, className = "sh-answer") {
     const node = line([], className);
-    if (prefersReducedMotion() || value.length > 1600) {
+    const typing = document.documentElement.dataset.motion === "standard" && !prefersReducedMotion();
+    if (!typing || value.length > 1600) {
       node.textContent = value;
       return Promise.resolve();
     }
@@ -118,7 +120,7 @@ export function mount(root, app) {
       : setInterval(() => {
           frame = (frame + 1) % SPINNER.length;
           glyph.textContent = SPINNER[frame];
-        }, 90);
+        }, 120);
     return () => {
       clearInterval(timer);
       node.remove();
@@ -166,23 +168,30 @@ export function mount(root, app) {
       about: "list commands",
       run() {
         const rows = [
-          ["<question>", "ask anything about me"],
+          ["<question>", "ask anything, in plain words"],
           ["whoami", "who this portfolio belongs to"],
           ...(app.showProgression
             ? [
-                ["levels", "what's open and what's locked"],
-                ["unlock [n]", "answer the questions that open the next level"],
+                ["ls", "the portfolio, and what else there is"],
+                ...(app.exploreTiers.length && app.state.levels_enabled
+                  ? [["explore [n]", "answer the questions that open an optional area"]]
+                  : []),
               ]
             : []),
+          ["invite <code>", "use an invitation code"],
           ...(app.showSources ? [["cite <n>", "show the passage behind source n"]] : []),
           ["contact", "ways to reach me"],
-          ["theme [name]", "list or switch themes"],
+          ...(app.colors.canChange ? [["color [name]", "list or change the colours"]] : []),
           ["clear", "clear the screen"],
-          ["reset", "forget this conversation (keeps unlocked levels)"],
+          ["reset", "forget this conversation (keeps what you opened)"],
         ];
         for (const [name, about] of rows) {
-          line([text(name.padEnd(14), "sh-accent"), text(about, "sh-dim")]);
+          // Commands that need nothing more run on click; the rest are shown.
+          const runnable = /^[a-z?]+$/.test(name) ? command(name) : text(name, "sh-accent");
+          line([runnable, text(about, "sh-dim")], "sh-row");
         }
+        blank();
+        line([text("keys", "sh-dim"), text("↑ ↓ earlier lines · Tab completes · Ctrl+L clears · Esc leaves a question", "sh-dim")], "sh-row");
       },
     },
     whoami: {
@@ -202,47 +211,78 @@ export function mount(root, app) {
           line([text("Everything is open here. Just ask.", "sh-dim")]);
           return;
         }
-        app.levels.forEach((level, index) => {
-          const n = String(index + 1).padStart(2, "0");
-          const progress = level.challenge_count
-            ? ` ${level.solved_count}/${level.challenge_count} answered`
-            : "";
+        const row = (level) => {
+          const n = String(app.levels.indexOf(level) + 1).padStart(2, "0");
+          const state = level.unlocked ? (level.invited ? "invited" : "open") : "closed";
+          const detail = level.unlocked
+            ? level.document_count
+              ? `  ${level.document_count} ${level.document_count === 1 ? "document" : "documents"}`
+              : ""
+            : `  ${level.requirement}`;
           line([
-            text(`[${n}] `, "sh-dim"),
-            text(level.unlocked ? "open   " : "locked ", level.unlocked ? "sh-ok" : "sh-warn"),
-            text(level.name, "sh-strong"),
-            text(level.unlocked ? progress : `  ${level.requirement || ""}`, "sh-dim"),
-          ]);
-        });
-        line([
-          text(`${app.state.unlocked_count}/${app.state.total_levels} open. `, "sh-dim"),
-          command("unlock"),
-        ]);
+            text(`${n} ${state}`, level.unlocked ? "sh-ok" : "sh-dim"),
+            el("span", {}, [
+              text(level.name, level.unlocked ? "sh-strong" : ""),
+              text(detail, "sh-dim"),
+            ]),
+          ], "sh-row sh-row-level");
+        };
+        line([text("portfolio", "sh-dim")]);
+        app.portfolioTiers.forEach(row);
+        if (app.state.levels_enabled && app.exploreTiers.length) {
+          line([text("explore more · optional", "sh-dim")]);
+          app.exploreTiers.forEach(row);
+        }
+        if (app.invitedTiers.length) {
+          line([text("invited", "sh-dim")]);
+          app.invitedTiers.forEach(row);
+        }
+        if (app.levels.some((item) => app.nextChallenge(item.id))) {
+          line([text("open one: ", "sh-dim"), command("explore")]);
+        }
       },
     },
-    unlock: {
+    explore: {
       args: true,
       run(arg) {
-        if (!app.showProgression) {
-          line([text("Nothing is locked here.", "sh-dim")]);
+        if (!app.state.levels_enabled || !app.exploreTiers.length) {
+          line([text("There's nothing optional to explore here.", "sh-dim")]);
           return;
         }
         let level;
         if (arg) {
           level = app.levels[Number(arg) - 1];
-          if (!level) return line([text(`No level ${arg}. Try \`levels\`.`, "sh-warn")]);
+          if (!level) return line([text(`No item ${arg}. Try \`ls\`.`, "sh-warn")]);
         } else {
-          level = app.levels.find((item) => app.nextChallenge(item.id));
+          level = app.exploreTiers.find((item) => app.nextChallenge(item.id));
+          if (!level) return line([text("Everything optional is already open.", "sh-dim")]);
         }
-        if (!level?.unlocked) {
-          line([text("That level is still locked. ", "sh-warn"), text(level?.requirement || "")]);
+        if (level.unlocked) {
+          line([text(`${level.name} is already open. Ask about it.`, "sh-dim")]);
           return;
         }
-        if (!app.nextChallenge(level.id)) {
-          line([text(`Nothing left to answer in ${level.name}.`, "sh-dim")]);
+        if (level.access !== "challenge" || !app.nextChallenge(level.id)) {
+          line([text(`${level.name} isn't opened by questions.`, "sh-dim")]);
           return;
         }
+        line([text(`${level.name} is optional. ${level.requirement}.`, "sh-dim")]);
         startChallenge(level);
+      },
+    },
+    invite: {
+      args: true,
+      async run(arg) {
+        if (!arg) {
+          line([text("usage: invite <code>", "sh-warn")]);
+          return;
+        }
+        const stop = spinner("checking the code");
+        try {
+          const result = await app.redeem(arg).finally(stop);
+          showInvitation({ ok: true, ...result });
+        } catch (error) {
+          showInvitation({ ok: false, message: error.message });
+        }
       },
     },
     cite: {
@@ -271,27 +311,27 @@ export function mount(root, app) {
         }
       },
     },
-    theme: {
+    color: {
       args: true,
       run(arg) {
-        const skins = app.skins;
+        const colors = app.colors;
+        if (!colors.canChange) return line([text("The owner has fixed the colours.", "sh-dim")]);
         if (!arg) {
-          for (const skin of skins.list) {
+          for (const color of colors.list) {
+            const active = color.id === document.documentElement.dataset.theme;
             line([
-              text(skin.id === skins.current ? "* " : "  ", "sh-accent"),
-              skins.canSwitch && skin.id !== skins.current ? command(skin.id, `theme ${skin.id}`) : text(skin.id, "sh-strong"),
-              text(`  ${skin.description}`, "sh-dim"),
+              text(active ? "* " : "  ", "sh-accent"),
+              active ? text(color.id, "sh-strong") : command(color.id, `color ${color.id}`),
+              text(`  ${color.name}`, "sh-dim"),
             ]);
           }
-          if (!skins.canSwitch) line([text("The owner has fixed the theme.", "sh-dim")]);
           return;
         }
-        if (!skins.canSwitch) return line([text("The owner has fixed the theme.", "sh-warn")]);
-        if (!skins.list.some((skin) => skin.id === arg)) {
-          return line([text(`No theme called ${arg}. Try \`theme\`.`, "sh-warn")]);
+        if (!colors.list.some((color) => color.id === arg)) {
+          return line([text(`No colours called ${arg}. Try \`color\`.`, "sh-warn")]);
         }
-        line([text(`Switching to ${arg}…`, "sh-dim")]);
-        skins.choose(arg);
+        colors.choose(arg);
+        line([text(`Colours: ${arg}.`, "sh-ok")]);
       },
     },
     clear: {
@@ -303,13 +343,25 @@ export function mount(root, app) {
       run() {
         app.clearHistory();
         screen.replaceChildren();
-        line([text("Conversation forgotten. Unlocked levels are kept.", "sh-dim")]);
+        line([text("Conversation forgotten. What you opened stays open.", "sh-dim")]);
         welcome();
       },
     },
   };
   COMMANDS.ls = COMMANDS.levels;
+  COMMANDS.unlock = COMMANDS.explore;
   COMMANDS["?"] = COMMANDS.help;
+
+  /**
+   * A one-word line that is nearly a command ("levles") is a typo, not a
+   * question: say so instead of searching the portfolio for it.
+   */
+  function nearCommand(value) {
+    const word = value.trim().toLowerCase();
+    if (!/^[a-z]{3,12}$/.test(word) || COMMANDS[word]) return null;
+    const limit = word.length >= 6 ? 2 : 1;
+    return Object.keys(COMMANDS).find((name) => name.length > 2 && distance(word, name) <= limit) || null;
+  }
 
   /** A command, or null when the line is a question. */
   function parse(value) {
@@ -380,8 +432,12 @@ export function mount(root, app) {
     }
     const answer = normalise(item, value);
     if (!answer) {
-      const expected = item.type === "yes_no" ? "y or n" : "the number of an option";
-      return line([text(`Answer with ${expected}.`, "sh-warn")]);
+      const expected = {
+        yes_no: "Answer with y or n.",
+        multiple_choice: `Answer with an option's number, 1 to ${item.options.length}.`,
+        number: "Answer with a number.",
+      }[item.type] || "Type an answer, or cancel.";
+      return line([text(expected, "sh-warn")]);
     }
 
     const stop = spinner("checking");
@@ -392,9 +448,10 @@ export function mount(root, app) {
 
     if (result.newly_unlocked_names.length) {
       const names = result.newly_unlocked_names.join(" and ");
-      line([text(`*** ACCESS GRANTED: ${names} ***`, "sh-grant")]);
+      line([text(" opened ", "sh-grant"), text(` ${names}`, "sh-strong")], "sh-unlock");
       line([text(app.copy("unlock_message"), "sh-dim")]);
-      announce(`${names} unlocked.`);
+      line([text("See what's open: ", "sh-dim"), command("ls")]);
+      announce(`${names} opened.`);
       return endChallenge();
     }
     const refreshed = app.level(level.id);
@@ -415,13 +472,16 @@ export function mount(root, app) {
       await printReply(reply);
       announce(reply.answer.slice(0, 300));
       if (reply.offer) {
-        const target = reply.offer.lockedName ? `"${reply.offer.lockedName}"` : "it";
+        const { level } = reply.offer;
         line([
-          text(`That's locked. Answer a question from ${reply.offer.level.name} to open ${target}: `, "sh-dim"),
-          command("unlock", `unlock ${app.levels.indexOf(app.level(reply.offer.level.id)) + 1}`),
+          text(`"${level.name}" is optional. ${level.requirement} to open it: `, "sh-dim"),
+          command("explore", `explore ${app.levels.indexOf(level) + 1}`),
         ]);
       } else if (reply.nudge) {
-        line([text("Ready to go deeper? ", "sh-dim"), command("unlock")]);
+        line([
+          text(`There's more if you're curious: "${reply.nudge.name}". `, "sh-dim"),
+          command("explore", `explore ${app.levels.indexOf(reply.nudge) + 1}`),
+        ]);
       }
     } catch (error) {
       stop();
@@ -447,9 +507,13 @@ export function mount(root, app) {
         await ask(suggestions[Number(value) - 1]);
       } else {
         const parsed = parse(value);
+        const typo = parsed ? null : nearCommand(value);
         if (parsed?.question) await ask(parsed.question);
         else if (parsed) await parsed.entry.run(parsed.arg);
-        else await ask(value);
+        else if (typo) {
+          line([text(`${value}: not a command.`, "sh-warn")]);
+          line([text("Did you mean ", "sh-dim"), command(typo), text("? Or ask it: ", "sh-dim"), command(`ask ${value}`)]);
+        } else await ask(value);
       }
     } catch (error) {
       line([text(`error: ${error.message}`, "sh-warn")]);
@@ -512,7 +576,14 @@ export function mount(root, app) {
   function renderStatus() {
     const parts = [text(`● ${app.siteName}`, "sh-strong")];
     if (app.showProgression && app.state) {
-      parts.push(text(`levels ${app.state.unlocked_count}/${app.state.total_levels}`, "sh-dim"));
+      parts.push(
+        el("button", {
+          type: "button",
+          className: "sh-cmd",
+          attrs: { "aria-label": "Show what's here" },
+          on: { click: () => submit("ls") },
+        }, [text("ls")])
+      );
     }
     parts.push(command("help"));
     status.replaceChildren(...parts);
@@ -585,7 +656,39 @@ export function mount(root, app) {
   app.on("state", renderStatus);
   welcome();
   if (app.history.length) replay(app.history);
+  showInvitation(app.invitation);
   focusInput();
+
+  function showInvitation(outcome) {
+    if (!outcome) return;
+    if (!outcome.ok) {
+      line([text(`invite: ${outcome.message}`, "sh-warn")]);
+      announce(outcome.message);
+      return;
+    }
+    const names = outcome.opened_names.join(" and ");
+    line(
+      [text(" invited ", "sh-grant"), text(` ${names || outcome.label}`, "sh-strong")],
+      "sh-unlock"
+    );
+    if (names) line([text("See what's open: ", "sh-dim"), command("ls")]);
+    announce(names ? `${names} opened.` : "Invitation accepted.");
+  }
+}
+
+/** Edit distance, for "did you mean". Words here are a dozen letters at most. */
+function distance(a, b) {
+  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i += 1) {
+    let previous = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const kept = row[j];
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1));
+      previous = kept;
+    }
+  }
+  return row[b.length];
 }
 
 function slug(value) {

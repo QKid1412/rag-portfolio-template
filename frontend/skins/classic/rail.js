@@ -1,8 +1,14 @@
 /**
- * The knowledge rail: named levels, their state, and overall progression.
+ * The rail: the portfolio, then what there is to explore, then anything the
+ * visitor was invited to.
  *
- * Locked state is never signalled by color alone — each card carries a lock
- * icon, a dashed border, and the requirement in words.
+ *   Portfolio     always open — the professional part, no questions asked
+ *   Explore more  optional areas, each opened by answering its own questions
+ *   Invited       areas shared through an invitation, shown only to its holders
+ *
+ * There is no score or progress bar: exploring is optional, and the
+ * portfolio is complete without it. Closed state is never signalled by colour
+ * alone — each card carries a lock icon and says in words how to open it.
  */
 
 import { clear, el } from "/static/js/core/dom.js";
@@ -11,65 +17,69 @@ import { icon } from "/static/js/core/icons.js";
 export class Rail {
   /**
    * @param {HTMLElement} root
-   * @param {(level: object) => void} onSelect - called when a level is opened
+   * @param {(level: object) => void} onSelect - called when a tier is opened
+   * @param {() => void} [onInvite] - called by "Have an invitation?"
    */
-  constructor(root, onSelect) {
+  constructor(root, onSelect, onInvite = null) {
     this.root = root;
     this.onSelect = onSelect;
+    this.onInvite = onInvite;
     this.activeId = null;
+    // Open tier ids from the last render, to mark ones that just opened.
+    this.known = null;
   }
 
   render(state) {
     const levels = state.levels || [];
-    const unlocked = state.unlocked_count || 0;
-    const total = state.total_levels || levels.length || 1;
-    const percent = Math.round((unlocked / Math.max(total, 1)) * 100);
+    const open = state.documents_available || 0;
+    const portfolio = levels.filter((level) => level.access === "public");
+    const invited = levels.filter((level) => level.access === "invitation" || level.invited);
+    const explore = levels.filter((level) => level.access === "challenge" && !level.invited);
+    // Only the first closed optional area says how to open it in the card.
+    const next = explore.find((level) => !level.unlocked);
+    const fresh = new Set(
+      this.known ? levels.filter((l) => l.unlocked && !this.known.has(l.id)).map((l) => l.id) : []
+    );
+    this.known = new Set(levels.filter((level) => level.unlocked).map((level) => level.id));
+    const card = (level) =>
+      this._card(level, { isNext: level === next, isNew: fresh.has(level.id) });
 
     clear(
       this.root,
-      el("div", { className: "progress-block" }, [
-        el("div", { className: "progress-meta" }, [
-          el("p", { className: "eyebrow", text: "Discovered" }),
-          el("span", {
-            className: "progress-count",
-            text: `${unlocked}/${total}`,
-          }),
-        ]),
-        el(
-          "div",
-          {
-            className: "progress-track",
-            attrs: {
-              role: "progressbar",
-              "aria-valuenow": String(unlocked),
-              "aria-valuemin": "0",
-              "aria-valuemax": String(total),
-              "aria-label": `${unlocked} of ${total} levels unlocked`,
-            },
-          },
-          [el("div", { className: "progress-fill", attrs: { style: `width:${percent}%` } })]
-        ),
-        state.challenge_total
-          ? el("p", {
-              className: "small muted",
-              text: `${state.solved_total} of ${state.challenge_total} questions answered`,
-            })
-          : null,
-      ]),
-
       el("div", { className: "rail-header" }, [
-        el("p", { className: "eyebrow", text: "The archive" }),
+        el("p", { className: "eyebrow", text: "Portfolio" }),
         el("span", {
           className: "progress-count",
-          text: `${state.documents_available || 0} docs`,
+          text: `${open} ${open === 1 ? "document" : "documents"} open`,
         }),
       ]),
+      el("div", { className: "level-list" }, portfolio.map(card)),
 
-      el(
-        "div",
-        { className: "level-list" },
-        levels.map((level, index) => this._card(level, index))
-      )
+      state.levels_enabled && explore.length
+        ? el("section", { className: "rail-section", attrs: { "aria-label": "Explore more" } }, [
+            el("p", { className: "eyebrow", text: "Explore more" }),
+            el("p", {
+              className: "small muted rail-note",
+              text: "Optional. Answer a question or two to open each.",
+            }),
+            el("div", { className: "level-list" }, explore.map(card)),
+          ])
+        : null,
+
+      invited.length
+        ? el("section", { className: "rail-section", attrs: { "aria-label": "Invited" } }, [
+            el("p", { className: "eyebrow", text: "Invited" }),
+            el("div", { className: "level-list" }, invited.map(card)),
+          ])
+        : null,
+
+      this.onInvite
+        ? el(
+            "button",
+            { type: "button", className: "btn btn-ghost btn-sm rail-invite", on: { click: this.onInvite } },
+            [icon("key", { size: "sm" }), "Have an invitation?"]
+          )
+        : null
     );
   }
 
@@ -77,28 +87,33 @@ export class Rail {
     this.activeId = levelId;
   }
 
-  _card(level, index) {
+  _card(level, { isNext = false, isNew = false } = {}) {
     const isLocked = !level.unlocked;
     const classes = [
       "level-card",
-      level.unlocked ? "is-unlocked" : "is-locked",
+      isLocked ? "is-locked" : "is-unlocked",
       level.id === this.activeId ? "is-active" : "",
+      isNext ? "is-next" : "",
+      isNew ? "is-new" : "",
     ]
       .filter(Boolean)
       .join(" ");
 
-    const statusIcon = icon(level.unlocked ? "checkCircle" : "lock", {
+    const statusIcon = icon(isLocked ? "lock" : level.access === "public" ? "fileText" : "checkCircle", {
       size: "sm",
-      label: level.unlocked ? "Unlocked" : "Locked",
+      label: isLocked ? "Not open yet" : "Open",
     });
     statusIcon.classList.add("level-status-icon");
 
     const meta = [];
-    if (level.document_count) {
+    if (level.document_count && !isLocked) {
       meta.push(`${level.document_count} ${level.document_count === 1 ? "document" : "documents"}`);
     }
-    if (level.unlocked && level.challenge_count) {
-      meta.push(`${level.solved_count}/${level.challenge_count} answered`);
+    if (isLocked && level.solved_count) {
+      meta.push(`${level.solved_count} of ${level.required_count} answered`);
+    }
+    if (level.open_until) {
+      meta.push(`Open until ${new Date(level.open_until * 1000).toLocaleDateString()}`);
     }
 
     return el(
@@ -108,23 +123,19 @@ export class Rail {
         className: classes,
         attrs: {
           "aria-label": `${level.name}${level.subtitle ? `, ${level.subtitle}` : ""}. ${
-            level.unlocked ? "Unlocked" : `Locked. ${level.requirement}`
+            isLocked ? `Not open yet. ${level.requirement}` : "Open"
           }`,
         },
         on: { click: () => this.onSelect(level) },
       },
       [
         el("div", { className: "level-top" }, [
-          el("span", {
-            className: "level-index",
-            text: String(index + 1).padStart(2, "0"),
-          }),
           level.subtitle && el("span", { className: "eyebrow", text: level.subtitle }),
           statusIcon,
         ]),
         el("span", { className: "level-name", text: level.name }),
         meta.length ? el("div", { className: "level-meta", text: meta.join(" · ") }) : null,
-        isLocked && level.requirement
+        isNext && level.requirement
           ? el("span", { className: "level-requirement" }, [
               icon("info", { size: "sm" }),
               el("span", { text: level.requirement }),

@@ -304,7 +304,7 @@ export async function renderSetup(mount) {
             el("div", { className: "doc-main" }, [
               el("label", { className: "inline-check" }, [
                 include,
-                el("span", { className: "small", text: "Include this level" }),
+                el("span", { className: "small", text: "Include this tier" }),
               ]),
               el("div", { className: "grid-2" }, [
                 field("Name", nameInput),
@@ -313,9 +313,11 @@ export async function renderSetup(mount) {
               el("p", {
                 className: "doc-meta",
                 text:
-                  level.unlock_type === "always"
-                    ? "open from the start"
-                    : `${level.unlock_type} · from ${level.unlock_from}`,
+                  level.access === "challenge"
+                    ? "optional · opened by its questions"
+                    : level.access === "invitation"
+                      ? "invitation only"
+                      : "public · open to everyone",
               }),
             ]),
           ]);
@@ -409,7 +411,7 @@ export async function renderSetup(mount) {
       el("p", { className: "eyebrow", text: "Questions" }),
       el("p", {
         className: "small muted",
-        text: "Check every expected answer before applying — a wrong answer makes a level impossible to unlock.",
+        text: "Check every expected answer before applying — a wrong answer makes an optional tier impossible to open.",
       }),
       el(
         "div",

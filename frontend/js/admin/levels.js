@@ -1,9 +1,15 @@
 /**
- * Levels section: create, rename, reorder, set unlock rules, author challenges.
+ * Access tiers: what visitors can open, and how.
  *
- * The whole level list is edited locally and saved as one replacement, which
- * keeps ordering and cross-level unlock references consistent — a per-field
- * PATCH API would let a rename and a reference drift apart mid-edit.
+ *   Public      the professional portfolio — always open, never a question
+ *   Optional    "Explore more": opened by answering the tier's own questions
+ *   Invitation  only for people holding an invitation (Access & Sharing →
+ *               Invitations)
+ *
+ * The whole list is edited locally and saved as one replacement, which keeps
+ * ordering and ids consistent — a per-field PATCH API would let a rename and
+ * a reference drift apart mid-edit. Access itself is enforced on the server;
+ * nothing here decides what a visitor can read.
  */
 
 import { api } from "../core/api.js";
@@ -25,18 +31,19 @@ import {
 // and the only one that needs no extra configuration to be valid.
 const NEW_QUESTION = { type: "short_text", prompt: "", expected: "", hint: "" };
 
-const UNLOCK_TYPES = [
-  { value: "always", label: "Open from the start" },
-  { value: "challenges", label: "Answer N questions from another level" },
-  { value: "all_questions", label: "Answer all questions from another level" },
-  { value: "previous_level", label: "Complete another level" },
+const ACCESS_TYPES = [
+  { value: "public", label: "Public — open to everyone" },
+  { value: "challenge", label: "Optional — opened by answering questions" },
+  { value: "invitation", label: "Invitation only" },
 ];
 
-const VISIBILITY_TYPES = [
-  { value: "public", label: "Public — always open" },
-  { value: "gated", label: "Gated — the unlock rule decides" },
-  { value: "secret", label: "Secret — hidden until unlocked" },
-];
+const ACCESS_HELP = {
+  public: "The professional portfolio. Always open; no questions are asked.",
+  challenge:
+    "Listed under “Explore more”. Visitors who want to can answer its questions to open it. Answering is an interaction, not proof of who someone is.",
+  invitation:
+    "Invisible to everyone else. Opened only by an invitation you create in Access & Sharing → Invitations.",
+};
 
 const QUESTION_TYPES = [
   { value: "short_text", label: "Short text" },
@@ -45,12 +52,6 @@ const QUESTION_TYPES = [
   { value: "multiple_choice", label: "Multiple choice" },
   { value: "free_text", label: "Free text (graded by the model)" },
 ];
-
-const VISIBILITY_HELP = {
-  public: "Always open, even when levels are enforced.",
-  gated: "Listed on the map, opened by the rule below.",
-  secret: "Hidden from the map entirely until the rule is met — good for easter eggs.",
-};
 
 /** What the expected-answer field means for each question type. */
 const EXPECTED_HELP = {
@@ -68,24 +69,28 @@ export async function renderLevels(mount) {
   const saveButton = el(
     "button",
     { type: "button", className: "btn btn-primary", on: { click: () => save() } },
-    [icon("check"), "Save levels"]
+    [icon("check"), "Save tiers"]
   );
 
   const addButton = el(
     "button",
     { type: "button", className: "btn", on: { click: () => addLevel() } },
-    [icon("plus"), "Add level"]
+    [icon("plus"), "Add tier"]
   );
 
   clear(
     mount,
     panelHead(
-      "Levels",
-      "Levels are named places, not numbers. Each one holds documents, and each can be gated behind questions that prove a visitor actually explored the level before it."
+      "Access tiers",
+      "A tier is a named set of documents and who can open it. Keep your professional portfolio public. Optional tiers let curious visitors open more by answering a question or two; invitation tiers are for people you choose. Anything that must stay private belongs in an invitation tier — questions can be guessed or shared."
     ),
     el("div", { className: "section-actions" }, [addButton, saveButton]),
     editor
   );
+
+  const markUnsaved = () => (mount.dataset.unsaved = "true");
+  mount.addEventListener("input", markUnsaved);
+  mount.addEventListener("change", markUnsaved);
 
   const save = guarded(async () => {
     saveButton.disabled = true;
@@ -93,7 +98,8 @@ export async function renderLevels(mount) {
       const payload = levels.map((level, index) => ({ ...level, order: index + 1 }));
       const result = await api.saveLevels(payload);
       levels = result.levels;
-      toast("Levels saved");
+      delete mount.dataset.unsaved;
+      toast("Tiers saved");
       render();
     } finally {
       saveButton.disabled = false;
@@ -101,20 +107,24 @@ export async function renderLevels(mount) {
   });
 
   function addLevel() {
-    const name = `New level ${levels.length + 1}`;
+    const hasPublic = levels.some((level) => level.access === "public");
+    const name = hasPublic ? "Beyond work" : "Professional";
     levels.push({
       id: uniqueId(slugify(name)),
       name,
-      subtitle: "",
+      subtitle: hasPublic ? "Explore more" : "",
       description: "",
       order: levels.length + 1,
       accent: null,
-      visibility: levels.length ? "gated" : "public",
-      unlock: levels.length
-        ? { type: "previous_level", level_id: levels[levels.length - 1].id, required_correct: 1 }
-        : { type: "always", level_id: null, required_correct: 1 },
+      access: hasPublic ? "challenge" : "public",
+      listed: true,
+      required_correct: 1,
+      require_all: false,
+      access_days: null,
+      enabled: true,
       challenges: [],
     });
+    markUnsaved();
     render();
   }
 
@@ -130,6 +140,7 @@ export async function renderLevels(mount) {
     const target = index + delta;
     if (target < 0 || target >= levels.length) return;
     [levels[index], levels[target]] = [levels[target], levels[index]];
+    markUnsaved();
     render();
   }
 
@@ -139,16 +150,28 @@ export async function renderLevels(mount) {
         editor,
         el("div", { className: "empty-state" }, [
           icon("layers"),
-          el("p", { text: "No levels yet" }),
+          el("p", { text: "No tiers yet" }),
           el("p", {
             className: "small",
-            text: "Without levels every document is searchable by everyone. Add one to start gating.",
+            text: "Without tiers every document is searchable by everyone. Add a public tier first.",
           }),
         ])
       );
       return;
     }
-    clear(editor, ...levels.map((level, index) => levelBlock(level, index)));
+    const warnings = [];
+    if (!levels.some((level) => level.access === "public" && level.enabled !== false)) {
+      warnings.push(
+        "There's no enabled public tier, so visitors start with nothing open and documents without a tier stay closed."
+      );
+    }
+    clear(
+      editor,
+      ...warnings.map((text) =>
+        el("div", { className: "notice" }, [icon("alert"), el("p", { className: "small", text })])
+      ),
+      ...levels.map((level, index) => levelBlock(level, index))
+    );
   }
 
   function levelBlock(level, index) {
@@ -182,7 +205,7 @@ export async function renderLevels(mount) {
         el("span", { className: "eyebrow", text: String(index + 1).padStart(2, "0") }),
         title,
         el("span", { className: "pill pill-off", text: level.id }),
-        el("label", { className: "inline-check", attrs: { title: "Disabled levels are hidden and their documents become unsearchable" } }, [
+        el("label", { className: "inline-check", attrs: { title: "Disabled tiers are hidden and their documents become unsearchable" } }, [
           enabled,
           el("span", { className: "small", text: "Enabled" }),
         ]),
@@ -218,8 +241,9 @@ export async function renderLevels(mount) {
               attrs: { "aria-label": `Delete ${level.name}` },
               on: {
                 click: () => {
-                  if (!confirm(`Delete “${level.name}”? Documents in it fall back to the first level.`)) return;
+                  if (!confirm(`Delete “${level.name}”? Its documents stay closed until you move them to another tier.`)) return;
                   levels.splice(index, 1);
+                  markUnsaved();
                   render();
                 },
               },
@@ -231,79 +255,93 @@ export async function renderLevels(mount) {
 
       el("div", { className: "level-block-body" }, [
         el("div", { className: "grid-2" }, [
-          field("Name", nameInput, "Shown to visitors, e.g. “The Craft”"),
-          field("Subtitle", subtitleInput, "A plain-language label, e.g. “Technical depth”"),
+          field("Name", nameInput, "Shown to visitors, e.g. “Beyond work”"),
+          field("Subtitle", subtitleInput, "A plain-language label, e.g. “Explore more”"),
         ]),
         field("Description", descriptionInput),
-        unlockEditor(level, index),
-        challengesEditor(level),
+        accessEditor(level),
       ])
     );
     return block;
   }
 
-  function unlockEditor(level, index) {
-    const visibilitySelect = select(VISIBILITY_TYPES, level.visibility || "gated");
-    visibilitySelect.addEventListener("change", () => {
-      level.visibility = visibilitySelect.value;
-      visibilityHelp.textContent = VISIBILITY_HELP[visibilitySelect.value];
-    });
-    const visibilityHelp = el("span", {
-      className: "hint",
-      text: VISIBILITY_HELP[level.visibility || "gated"],
-    });
+  /** Access type, and for optional tiers how they open and their questions. */
+  function accessEditor(level) {
+    level.access = level.access || "public";
+    const typeSelect = select(ACCESS_TYPES, level.access);
+    const help = el("span", { className: "hint" });
 
-    const typeSelect = select(UNLOCK_TYPES, level.unlock.type);
-    const otherLevels = levels.filter((item) => item.id !== level.id);
+    const listed = el("input", { type: "checkbox", checked: level.listed !== false });
+    listed.addEventListener("change", () => (level.listed = listed.checked));
 
-    const sourceSelect = select(
-      otherLevels.length
-        ? otherLevels.map((item) => ({ value: item.id, label: item.name }))
-        : [{ value: "", label: "No other levels" }],
-      level.unlock.level_id || otherLevels[0]?.id || ""
-    );
-
+    const requireAll = el("input", { type: "checkbox", checked: Boolean(level.require_all) });
     const countInput = el("input", {
       type: "number",
-      value: String(level.unlock.required_correct || 1),
+      value: String(level.required_correct || 1),
       attrs: { min: "1", max: "50" },
     });
+    const daysInput = el("input", {
+      type: "number",
+      value: level.access_days ? String(level.access_days) : "",
+      attrs: { min: "1", max: "3650", placeholder: "No limit" },
+    });
 
-    const sourceField = field("Based on level", sourceSelect);
-    const countField = field("Questions required", countInput);
+    const countField = field("Correct answers needed", countInput, "Out of this tier's enabled questions.");
+    const challengeBox = el("div", {}, [
+      el("label", { className: "inline-check" }, [
+        listed,
+        el("span", { text: "Show it under “Explore more”" }),
+      ]),
+      el("p", {
+        className: "hint",
+        text: "Unchecked, the tier stays out of sight until someone opens it — for example with a question you've told them about.",
+      }),
+      el("div", { className: "grid-2" }, [
+        el("div", {}, [
+          countField,
+          el("label", { className: "inline-check" }, [
+            requireAll,
+            el("span", { className: "small", text: "Require every question" }),
+          ]),
+        ]),
+        field("Access lasts (days)", daysInput, "Leave blank to keep it open for as long as the visitor keeps their progress."),
+      ]),
+      challengesEditor(level),
+    ]);
+    const invitationNote = el("p", {
+      className: "small muted",
+      text: "Create invitations for this tier in Access & Sharing → Invitations. You can also reserve single documents for one invitation in Knowledge → Documents.",
+    });
+    const leftover = (level.challenges || []).length
+      ? el("p", {
+          className: "small muted",
+          text: `${level.challenges.length} question${level.challenges.length === 1 ? " is" : "s are"} kept here from an earlier setup. Public and invitation tiers never ask them; switch to Optional to use them.`,
+        })
+      : null;
 
     function sync() {
-      level.unlock.type = typeSelect.value;
-      level.unlock.level_id = typeSelect.value === "always" ? null : sourceSelect.value || null;
-      level.unlock.required_correct = Math.max(1, Number(countInput.value) || 1);
-
-      sourceField.hidden = typeSelect.value === "always";
-      countField.hidden = typeSelect.value !== "challenges";
+      level.access = typeSelect.value;
+      level.require_all = requireAll.checked;
+      level.required_correct = Math.max(1, Number(countInput.value) || 1);
+      level.access_days = Number(daysInput.value) > 0 ? Math.round(Number(daysInput.value)) : null;
+      help.textContent = ACCESS_HELP[level.access];
+      challengeBox.hidden = level.access !== "challenge";
+      invitationNote.hidden = level.access !== "invitation";
+      countField.hidden = level.require_all;
+      if (leftover) leftover.hidden = level.access === "challenge";
     }
-
-    typeSelect.addEventListener("change", sync);
-    sourceSelect.addEventListener("change", sync);
-    countInput.addEventListener("input", sync);
+    for (const control of [typeSelect, requireAll, countInput, daysInput]) {
+      control.addEventListener("input", sync);
+      control.addEventListener("change", sync);
+    }
     sync();
 
     return el("div", {}, [
       el("p", { className: "eyebrow", text: "Access" }),
-      index === 0
-        ? el("p", {
-            className: "small muted",
-            text: "This is the first level — keep it public so visitors have a way in.",
-          })
-        : null,
-      el("div", { className: "grid-2" }, [
-        el("label", { className: "field" }, [
-          el("span", { text: "Visibility" }),
-          visibilitySelect,
-          visibilityHelp,
-        ]),
-        field("Unlock rule", typeSelect),
-        sourceField,
-        countField,
-      ]),
+      el("label", { className: "field" }, [el("span", { text: "Who can open it" }), typeSelect, help]),
+      challengeBox,
+      invitationNote,
+      leftover,
     ]);
   }
 
@@ -326,6 +364,7 @@ export async function renderLevels(mount) {
                   id: `${level.id}-q${level.challenges.length + 1}`,
                   order: level.challenges.length + 1,
                 });
+                markUnsaved();
                 draw();
               },
             },
@@ -337,10 +376,10 @@ export async function renderLevels(mount) {
     draw();
 
     return el("div", {}, [
-      el("p", { className: "eyebrow", text: "Challenge questions" }),
+      el("p", { className: "eyebrow", text: "Questions that open it" }),
       el("p", {
         className: "small muted",
-        text: "Answers are graded for meaning, not exact wording, and the expected answer is never sent to the browser.",
+        text: "Visitors see these when they choose to explore this tier. Answers are graded for meaning, not exact wording, and the expected answer is never sent to the browser. With no enabled question, nobody can open the tier.",
       }),
       list,
     ]);
@@ -500,7 +539,7 @@ export async function renderLevels(mount) {
           "label",
           {
             className: "inline-check",
-            attrs: { title: "Disabled questions are hidden and stop counting toward unlocks" },
+            attrs: { title: "Disabled questions are hidden and stop counting toward opening the tier" },
           },
           [enabledBox, el("span", { className: "small", text: "Enabled" })]
         ),

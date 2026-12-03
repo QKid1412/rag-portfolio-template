@@ -1,4 +1,5 @@
 import html
+import re
 import logging
 from contextlib import asynccontextmanager
 
@@ -13,9 +14,13 @@ from slowapi.middleware import SlowAPIMiddleware
 
 from app.api.routes import limiter, router
 from app.config import ROOT_DIR, looks_like_real_key, settings
+from app.db.connection import DatabaseUnavailable
 from app.portfolio.store import load_config
 from app.security import is_admin_authenticated
-from app.services.skins import resolve_skin, skin_exists
+from app.portfolio.models import APPEARANCE_CHOICES
+from app.services.skins import resolve_color, resolve_skin, skin_exists, skin_info
+
+HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{3,8}$")
 
 FRONTEND_DIR = ROOT_DIR / "frontend"
 
@@ -25,9 +30,12 @@ log = logging.getLogger("uvicorn.error")
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     warn_about_insecure_config()
+    prepare_database()
+    recover_interrupted_uploads()
     warn_about_missing_embeddings()
     warm_local_embeddings()
     index_content_folder()
+    rebuild_missing_index()
     yield
 
 
@@ -80,6 +88,15 @@ def warn_about_insecure_config() -> None:
             len(key),
         )
 
+    from app.services.files import r2_settings_state
+
+    if r2_settings_state() == "partial":
+        log.warning(
+            "R2 is only partly configured: uploads are kept on the local disk. "
+            "Set R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME, and "
+            "R2_ACCOUNT_ID (or R2_ENDPOINT_URL)."
+        )
+
     if settings.cors_origin_list and not settings.admin_cookie_secure:
         if any(o.startswith("https://") for o in settings.cors_origin_list):
             log.warning(
@@ -87,6 +104,51 @@ def warn_about_insecure_config() -> None:
                 "ADMIN_COOKIE_SECURE is false, so the admin session cookie "
                 "will be sent over plain HTTP. Set ADMIN_COOKIE_SECURE=true."
             )
+
+
+def rebuild_missing_index() -> None:
+    """Re-embed uploads whose vectors a wiped disk took, in the background."""
+    if not settings.rebuild_index_on_start:
+        return
+    from app.api.routes import ingestion_service
+    from app.db.connection import DatabaseUnavailable
+    from app.rag.recovery import start_in_background
+
+    try:
+        start_in_background(ingestion_service)
+    except DatabaseUnavailable:
+        log.warning("The search index wasn't checked: the database isn't reachable yet.")
+    except Exception as exc:  # noqa: BLE001 - startup must not die on this
+        log.warning("The search index wasn't checked: %s", exc.__class__.__name__)
+
+
+def recover_interrupted_uploads() -> None:
+    """An upload a restart cut off half-way is marked failed, so the owner
+    sees it and can retry it instead of it sitting in "processing" forever."""
+    from app.api.routes import ingestion_service
+    from app.db.connection import DatabaseUnavailable
+
+    try:
+        count = ingestion_service.recover_interrupted()
+    except DatabaseUnavailable:
+        return
+    if count:
+        log.warning("%d upload(s) were interrupted by a restart; retry them in the console.", count)
+
+
+def prepare_database() -> None:
+    """Apply pending migrations before the first request, when a database is
+    configured. Never fatal: if it's asleep or unreachable the site starts,
+    /api/v1/health says so, and the next request tries again."""
+    from app.db import ensure_ready, get_database
+    from app.db.connection import DatabaseUnavailable
+
+    if get_database() is None:
+        return
+    try:
+        ensure_ready()
+    except DatabaseUnavailable as exc:
+        log.warning("Database not ready at startup: %s It will be retried.", exc)
 
 
 def warn_about_missing_embeddings() -> None:
@@ -99,14 +161,14 @@ def warn_about_missing_embeddings() -> None:
     """
     from importlib.util import find_spec
 
-    from app.services.ai_config import resolve_ai_config
+    from app.services.ai_config import no_embeddings_message, resolve_ai_config
 
-    if resolve_ai_config().embeddings_are_local and find_spec("sentence_transformers") is None:
+    config = resolve_ai_config()
+    if config.embeddings_are_local and find_spec("sentence_transformers") is None:
         log.warning(
-            "No OpenAI API key is configured and local embeddings are not "
-            "installed, so documents cannot be indexed or searched. Fix either: "
-            "pip install -r backend/requirements-local.txt  (large, works offline) "
-            "or set an API key in .env or Console → Provider & key."
+            "%s Documents cannot be indexed or searched until this is fixed "
+            "(.env, the host's environment, or Console → Provider & key).",
+            no_embeddings_message(config),
         )
 
 
@@ -186,6 +248,16 @@ def _describe_location(location: tuple) -> str:
     return " › ".join(parts) or "request"
 
 
+@app.exception_handler(DatabaseUnavailable)
+async def database_unavailable(_: Request, exc: DatabaseUnavailable):
+    log.warning("Request failed: %s", exc)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "The site's storage isn't reachable right now. Try again in a minute."},
+        headers={"Retry-After": "30"},
+    )
+
+
 @app.exception_handler(RequestValidationError)
 async def readable_validation_error(_: Request, exc: RequestValidationError):
     """Return one plain-language message instead of a raw pydantic dump."""
@@ -224,30 +296,59 @@ def render_page(filename: str, extra: dict[str, str] | None = None) -> HTMLRespo
     return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
 
 
+PREVIEW_PARAMS = ("skin", "palette", "color", "accent", *APPEARANCE_CHOICES)
+
+
 # HEAD as well as GET: uptime monitors and some platforms' health checks
 # probe the root with HEAD, and a 405 there reads as "site down".
 @app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse)
-def serve_index(request: Request, skin: str | None = None) -> HTMLResponse:
-    """The visitor page, with its theme ("skin") chosen on the server.
+def serve_index(request: Request) -> HTMLResponse:
+    """The visitor page, with its theme ("skin") and appearance set on the server.
 
-    `?skin=<id>` previews another installed theme: for visitors when the
-    owner allows them to choose, and always for the signed-in owner. The
-    browser may still swap in the visitor's saved choice (see index.html).
+    Only the owner chooses the theme, so every visitor sees the same one. A
+    visitor may pick another of its colour schemes when the owner allows it;
+    that choice lives in their browser and is applied before first paint
+    (see index.html).
+
+    For the signed-in owner only, query parameters preview unsaved settings
+    (`?skin=game&palette=dusk&motion=off`): nothing is saved, and the page
+    keeps its conversation and progress in memory. Everyone else gets the
+    saved settings whatever the URL says.
     """
     branding = load_config().branding
-    default = resolve_skin(branding.skin)
-    may_choose = branding.allow_visitor_theme or is_admin_authenticated(request)
-    from_url = bool(skin and may_choose and skin_exists(skin))
-    chosen = skin if from_url else default
+    query = request.query_params
+    preview = any(name in query for name in PREVIEW_PARAMS) and is_admin_authenticated(request)
+
+    chosen = resolve_skin(branding.skin)
+    palette = branding.theme
+    accent = branding.accent or ""
+    appearance = branding.appearance.model_dump()
+    if preview:
+        if skin_exists(query.get("skin")):
+            chosen = query["skin"]
+        palette = query.get("palette") or query.get("color") or palette
+        if "accent" in query:
+            accent = query["accent"]
+        # Unknown values are ignored, so the saved ones show instead.
+        appearance.update({
+            key: query[key]
+            for key, choices in APPEARANCE_CHOICES.items()
+            if query.get(key) in choices
+        })
+
+    info = skin_info(chosen)
+    color_ids = [item.id for item in info.colors] if info else []
+    visitor_colors = branding.allow_visitor_colors and len(color_ids) > 1 and not preview
     return render_page(
         "index.html",
         {
             "{{skin}}": chosen,
-            "{{skin_default}}": default,
-            "{{skin_switch}}": "true" if branding.allow_visitor_theme else "false",
-            # A ?skin= link shows that skin, over the visitor's saved choice.
-            "{{skin_pinned}}": "true" if from_url else "false",
-            "{{palette}}": branding.theme,
+            "{{palette}}": resolve_color(info, palette),
+            "{{colors}}": " ".join(color_ids),
+            "{{color_choice}}": "true" if visitor_colors else "false",
+            "{{accent}}": accent if HEX_COLOR.match(accent) else "",
+            "{{preview}}": "true" if preview else "false",
+            **{f"{{{{{key}}}}}": value for key, value in appearance.items()},
         },
     )
 

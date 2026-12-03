@@ -1,5 +1,8 @@
+import re
 import hmac
 from dataclasses import asdict
+from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import (
     APIRouter,
@@ -12,13 +15,15 @@ from fastapi import (
     Response,
     UploadFile,
 )
-from fastapi.responses import FileResponse
+from fastapi.responses import StreamingResponse
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
 from app.config import settings
 from app.llm.factory import get_provider, last_provider_error, reset_provider, scrub
 from app.models.schemas import (
+    AppearanceResponse,
+    AppearanceUpdate,
     AdminLoginRequest,
     AIConfigRequest,
     AIConfigResponse,
@@ -28,40 +33,56 @@ from app.models.schemas import (
     DeleteResponse,
     DocumentInfo,
     DocumentListResponse,
+    IndexStatusResponse,
     DocumentReorderRequest,
     DocumentUpdateRequest,
     FooterResponse,
     HealthResponse,
     HintRequest,
     HintResponse,
+    InvitationCodeResponse,
+    InvitationCreateRequest,
+    InvitationInfo,
+    InvitationListResponse,
+    InvitationRedeemRequest,
+    InvitationRedeemResponse,
+    InvitationUpdateRequest,
     LevelState,
     LevelsResponse,
     LevelsUpdateRequest,
     OverviewResponse,
     OwnerResponse,
     PortfolioStateResponse,
+    ProviderStatus,
     ProfileResponse,
     PublicContact,
     PublicFooter,
     QueryRequest,
     QueryResponse,
     QuestionStats,
-    SettingsRequest,
     SettingsResponse,
     SettingsUpdate,
     SkinInfo,
     UploadResponse,
     VisitorQuestion,
     VisitorQuestionsResponse,
+    VisitorRow,
+    VisitorsResponse,
 )
+from app.db import get_database
+from app.db import status as db_status
 from app.portfolio import challenges as challenge_service
+from app.portfolio import invitations as invitation_service
 from app.portfolio import progress as progress_service
-from app.portfolio.models import Branding, Footer, Owner
+from app.portfolio import visitors as visitor_service
+from app.portfolio.models import Appearance, Branding, Footer, Owner
 from app.portfolio.store import get_store as get_portfolio_store
 from app.portfolio.unlocking import (
+    DAY,
+    effective_solved,
     is_complete,
     requirement_text,
-    resolve_unlocked,
+    resolve_access,
     visible_levels,
 )
 from app.rag.access import build_policy
@@ -69,16 +90,34 @@ from app.rag.conversation import Turn
 from app.rag.ingest import IngestionService
 from app.rag.query import RAGService
 from app.rag.vector_store import reset_embedding_service
-from app.services.skins import list_skins, skin_exists
+from app.services.skins import list_skins, resolve_color, resolve_skin, skin_info
+
+HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{3,8}$")
 from app.security import (
     ADMIN_COOKIE_NAME,
     ADMIN_SESSION_SECONDS,
     create_admin_session,
+    is_admin_authenticated,
     require_admin,
 )
 from app.services.ai_config import get_store as get_ai_store
-from app.services.ai_config import local_embeddings_installed, resolve_ai_config
+from app.services.ai_config import (
+    EMBEDDING_PROVIDERS,
+    KEY_ENV,
+    KEYED_PROVIDERS,
+    PROVIDER_LABELS,
+    local_embeddings_installed,
+    no_embeddings_message,
+    public_base_url,
+    resolve_ai_config,
+)
+from app.rag import recovery
+from app.rag.ingest import SOURCE_CONTENT
+from app.services.files import LocalFiles, StorageError
+from app.services.files import status as files_status
 from app.services.profile import ProfileService
+from app.services.registry import is_ready
+from app.services.upload_checks import CONTENT_TYPES
 from app.services.questions import get_log as get_question_log
 
 router = APIRouter()
@@ -90,25 +129,69 @@ profile_service = ProfileService()
 portfolio_store = get_portfolio_store()
 ai_store = get_ai_store()
 question_log = get_question_log()
+invitation_store = invitation_service.get_store()
+visitor_log = visitor_service.get_log()
 
 
 def verify_admin_key(request: Request, x_api_key: str | None = Header(default=None)) -> None:
     require_admin(request, x_api_key)
 
 
+def _provider_statuses(config, key_from_environment: bool) -> list[ProviderStatus]:
+    """Each provider's state for the console: configured or not, a masked
+    hint, the variable to set, and its models. Never a key."""
+    statuses = []
+    for provider in KEYED_PROVIDERS:
+        embeds = provider in EMBEDDING_PROVIDERS
+        statuses.append(
+            ProviderStatus(
+                id=provider,
+                label=PROVIDER_LABELS[provider],
+                configured=config.usable(provider),
+                key_hint=config.masked_key(provider),
+                key_env=KEY_ENV[provider],
+                key_settable_in_console=provider == "openai" and not key_from_environment,
+                model=config.model_for(provider),
+                supports_embeddings=embeds,
+                embedding_model=config.embedding_model_for(provider) if embeds else None,
+                embeddings_configured=config.embeddings_usable(provider),
+                base_url=(
+                    public_base_url(config.compatible_base_url) or None
+                    if provider == "openai_compatible"
+                    else None
+                ),
+            )
+        )
+    return statuses
+
+
 def _ai_config_response() -> AIConfigResponse:
     config = resolve_ai_config()
+    # Built (no request is sent) before reading the error, so a client that
+    # can't be created is reported on this same response.
+    active = get_provider(config).name
     error = last_provider_error()
+    key_from_environment = bool(getattr(ai_store, "key_from_environment", False))
+    local_installed = local_embeddings_installed()
+    embeddings_available = not (config.embeddings_are_local and not local_installed)
     return AIConfigResponse(
         provider=config.provider,
         effective_provider=config.effective_provider,
+        active_provider=active,
         model=config.model,
         embedding_model=config.embedding_model,
         use_local_embeddings=config.use_local_embeddings,
         api_key_configured=config.openai_usable,
         api_key_hint=config.masked_key(),
+        api_key_from_environment=key_from_environment,
+        providers=_provider_statuses(config, key_from_environment),
+        configured_providers=config.configured_providers,
+        embedding_provider=config.embedding_provider,
+        effective_embedding_provider=config.effective_embedding_provider,
+        embeddings_available=embeddings_available,
+        embedding_problem=None if embeddings_available else no_embeddings_message(config),
         local_processor_available=settings.local_processor_enabled,
-        local_embeddings_available=local_embeddings_installed(),
+        local_embeddings_available=local_installed,
         embedding_signature=config.embedding_signature,
         index_signature=ingestion_service.index_signature(),
         reindex_required=ingestion_service.reindex_required(),
@@ -163,10 +246,13 @@ def _readiness_problems() -> tuple[list[str], bool]:
     """
     problems: list[str] = []
     fatal = False
-    if resolve_ai_config().embeddings_are_local and not local_embeddings_installed():
-        problems.append(
-            "No embeddings available: install backend/requirements-local.txt or configure an API key."
-        )
+    database = db_status()
+    if database["configured"] and not database["reachable"]:
+        # Everything else reads the database, so stop here.
+        return ["The database can't be reached."], True
+    ai = resolve_ai_config()
+    if ai.embeddings_are_local and not local_embeddings_installed():
+        problems.append(no_embeddings_message(ai))
         fatal = True
     try:
         ingestion_service.vector_store.count_chunks()
@@ -175,30 +261,76 @@ def _readiness_problems() -> tuple[list[str], bool]:
         fatal = True
     if ingestion_service.reindex_required():
         problems.append("Documents were indexed with a different embedding model; re-index from the console.")
+    files = files_status()
+    if files["problem"]:
+        # Answers still work from the index; uploads and downloads don't.
+        problems.append(files["problem"])
+    index = recovery.status(ingestion_service)
+    if index["running"]:
+        problems.append(
+            f"Rebuilding the search index from stored files: {index['done']} of "
+            f"{index['total']} documents done."
+        )
+    elif index["missing"]:
+        count = len(index["missing"])
+        problems.append(
+            f"{count} document{'s are' if count != 1 else ' is'} missing from the search index; "
+            "rebuild in Console → Documents."
+        )
+    failed = sum(
+        1 for doc in ingestion_service.registry.list_documents() if doc.get("status") == "failed"
+    )
+    if failed:
+        problems.append(
+            f"{failed} document{'s' if failed != 1 else ''} couldn't be indexed; retry or delete "
+            "in Console → Documents."
+        )
     return problems, fatal
+
+
+@router.api_route("/live", methods=["GET", "HEAD"])
+def live() -> dict:
+    """Liveness: the process is serving. Touches nothing else, so a sleeping
+    database or a missing model never gets a healthy server restarted. Point
+    the host's health check here."""
+    return {"status": "alive"}
 
 
 @router.get("/health", response_model=HealthResponse)
 def health(response: Response) -> HealthResponse:
-    """Readiness, not just liveness: 503 when no question could be answered.
+    """Readiness: 503 when no question could be answered.
 
-    Uptime checks that only need "is the process serving" should probe
-    `HEAD /` instead.
+    For "is the process serving", probe `/api/v1/live` (or `HEAD /`).
     """
     problems, fatal = _readiness_problems()
+    storage = "database" if get_database() is not None else "files"
     if fatal:
         response.status_code = 503
+    if storage == "database" and problems == ["The database can't be reached."]:
+        return HealthResponse(
+            status="unavailable",
+            problems=problems,
+            documents_indexed=0,
+            total_chunks=0,
+            openai_configured=False,
+            storage=storage,
+        )
     docs, total_chunks = ingestion_service.list_documents()
     config = portfolio_store.load()
+    ai = resolve_ai_config()
     return HealthResponse(
         status="unavailable" if fatal else ("degraded" if problems else "ok"),
         problems=problems,
-        documents_indexed=len(docs),
+        documents_indexed=sum(1 for doc in docs if is_ready(doc)),
         total_chunks=total_chunks,
-        openai_configured=resolve_ai_config().openai_usable,
+        openai_configured=ai.openai_usable,
         provider=get_provider().name,
+        providers_configured=ai.configured_providers,
+        embedding_provider=ai.effective_embedding_provider,
         levels_configured=len(config.levels),
         levels_enabled=config.settings.levels_enabled,
+        storage=storage,
+        files=ingestion_service.files.backend,
     )
 
 
@@ -224,32 +356,56 @@ def _public_footer(footer: Footer) -> PublicFooter:
 
 @router.get("/portfolio/state", response_model=PortfolioStateResponse)
 def portfolio_state(progress_token: str | None = None) -> PortfolioStateResponse:
-    """Everything the guest UI renders: branding, levels, and progression.
+    """Everything the guest UI renders: branding, tiers, and progression.
 
-    Unlock state is recomputed from the signed token on every call, so a
-    tampered or absent token simply yields the entry level.
+    Access is recomputed from the signed token on every call, so a tampered
+    or absent token simply yields the public tiers.
     """
     config = portfolio_store.load()
     progress = progress_service.decode(progress_token)
-    unlocked = resolve_unlocked(config, progress.solved)
+    invitations = invitation_store.all()
+    access = resolve_access(config, progress, invitations)
+    solved = effective_solved(config, progress.solved)
 
     ingestion_service.registry.reload()
     documents = ingestion_service.registry.list_documents()
+    readable = set(
+        build_policy(config, ingestion_service.registry, progress, invitations)
+        .allowed_document_ids
+    )
     fallback_level = config.entry_level_id()
     counts: dict[str, int] = {}
     for doc in documents:
+        if not is_ready(doc):
+            continue
         level_id = doc.get("level_id") or fallback_level
-        if level_id:
+        # Documents reserved for an invitation count only for its holders, so
+        # the number can't reveal that they exist.
+        if level_id and (not doc.get("invitation_id") or doc["id"] in readable):
             counts[level_id] = counts.get(level_id, 0) + 1
 
+    invited_tiers = {
+        tier
+        for invitation in invitations
+        if invitation.id in access.invitations
+        for tier in invitation.tier_ids
+    }
     levels: list[LevelState] = []
     solved_total = challenge_total = 0
-    for level in visible_levels(config, unlocked):
-        is_unlocked = level.id in unlocked
-        public = challenge_service.public_challenges(level, progress)
+    for level in visible_levels(config, access):
+        is_open = level.id in access.open_tiers
+        public = challenge_service.public_challenges(level, progress, config)
         solved_count = sum(1 for c in public if c.solved)
         solved_total += solved_count
         challenge_total += len(public)
+        lapses = (
+            is_open
+            and level.access == "challenge"
+            and bool(level.access_days)
+            and level.id not in invited_tiers
+            and config.settings.levels_enabled
+        )
+        granted = progress.granted.get(level.id) or progress.issued_at
         levels.append(
             LevelState(
                 id=level.id,
@@ -258,19 +414,23 @@ def portfolio_state(progress_token: str | None = None) -> PortfolioStateResponse
                 description=level.description,
                 order=level.order,
                 accent=level.accent,
-                visibility=level.visibility,
-                unlocked=is_unlocked,
-                complete=is_unlocked and is_complete(level, progress.solved),
+                access=level.access,
+                unlocked=is_open,
+                complete=is_open and is_complete(level, solved),
                 document_count=counts.get(level.id, 0),
                 requirement=requirement_text(config, level),
-                # Locked levels expose no prompts at all.
-                challenges=public if is_unlocked else [],
-                solved_count=solved_count if is_unlocked else 0,
+                # A challenge tier's questions are its way in, so they are
+                # shown while it is closed. No other tier has any.
+                challenges=public,
+                solved_count=solved_count,
                 challenge_count=len(public),
+                required_count=level.required_count(),
+                open_until=granted + (level.access_days or 0) * DAY if lapses else None,
+                invited=level.id in invited_tiers,
             )
         )
 
-    available = sum(counts.get(level_id, 0) for level_id in unlocked)
+    available = len(readable) if config.levels else len(documents)
     return PortfolioStateResponse(
         mode=config.settings.mode,
         levels_enabled=config.settings.levels_enabled,
@@ -278,13 +438,14 @@ def portfolio_state(progress_token: str | None = None) -> PortfolioStateResponse
         owner=config.owner,
         footer=_public_footer(config.footer),
         avatar_url=profile_service.public_profile().get("avatar_url"),
-        levels=levels if config.levels_active else [],
+        levels=levels if config.levels else [],
         progress_token=progress_service.encode(progress),
-        unlocked_count=len(unlocked),
-        total_levels=len(config.ordered_levels()),
+        unlocked_count=sum(1 for level in levels if level.unlocked),
+        total_levels=len(levels),
         solved_total=solved_total,
         challenge_total=challenge_total,
-        documents_available=len(documents) if not config.levels_active else available,
+        invitations=[i.label for i in invitations if i.id in access.invitations],
+        documents_available=available,
         provider=get_provider().name,
         questions_logged=settings.log_visitor_questions,
         show_sources=config.settings.show_sources,
@@ -304,7 +465,9 @@ def query_question(request: Request, request_body: QueryRequest) -> QueryRespons
     config = portfolio_store.load()
     progress = progress_service.decode(request_body.progress_token)
     ingestion_service.registry.reload()
-    policy = build_policy(config, ingestion_service.registry, progress)
+    policy = build_policy(
+        config, ingestion_service.registry, progress, invitation_store.all()
+    )
 
     question = request_body.question.strip()
     documents = ingestion_service.documents_by_id()
@@ -320,11 +483,13 @@ def query_question(request: Request, request_body: QueryRequest) -> QueryRespons
 
     # Greetings aren't questions about the portfolio, and logging them would
     # bury the gaps this log exists to surface.
-    if settings.log_visitor_questions and response.state != "greeting":
+    # The owner's console preview is not a visitor.
+    owner_preview = request_body.preview and is_admin_authenticated(request)
+    if settings.log_visitor_questions and response.state != "greeting" and not owner_preview:
         question_log.record(
             question,
             state=response.state,
-            visitor_id=request_body.visitor_id,
+            visitor_id=progress.visitor_id,
             provider=response.provider,
             level_ids=[s.level_id for s in response.sources if s.level_id],
             document_ids=[s.document_id for s in response.sources],
@@ -346,6 +511,7 @@ def attempt_challenge(
 ) -> ChallengeAttemptResponse:
     config = portfolio_store.load()
     progress = progress_service.decode(request_body.progress_token)
+    invitations = invitation_store.all()
     try:
         result = challenge_service.grade(
             config,
@@ -353,10 +519,13 @@ def attempt_challenge(
             request_body.level_id,
             request_body.challenge_id,
             request_body.answer.strip(),
+            invitations,
         )
     except challenge_service.ChallengeError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
+    if result.verdict.correct:
+        _record_visitor(config, result.progress, invitations, "answer")
     return ChallengeAttemptResponse(
         correct=result.verdict.correct,
         feedback=result.verdict.feedback,
@@ -365,13 +534,67 @@ def attempt_challenge(
         newly_unlocked_names=[level.name for level in result.newly_unlocked],
         solved_in_level=result.solved_in_level,
         total_in_level=result.total_in_level,
+        required_in_level=result.required_in_level,
+    )
+
+
+def _record_visitor(config, progress, invitations, event: str) -> None:
+    """Note this visitor's progress for the owner. Never fails a request."""
+    try:
+        access = resolve_access(config, progress, invitations)
+        private = [
+            tier for tier in access.open_tiers
+            if (config.level(tier) or None) and config.level(tier).access != "public"
+        ]
+        visitor_log.record(
+            progress.ensure_visitor_id(),
+            open_tiers=private,
+            solved=progress.total_solved(),
+            invitations=list(access.invitations),
+            event=event,
+        )
+    except Exception:
+        pass
+
+
+@router.post("/invitations/redeem", response_model=InvitationRedeemResponse)
+@limiter.limit("10/minute")
+def redeem_invitation(
+    request: Request, request_body: InvitationRedeemRequest
+) -> InvitationRedeemResponse:
+    """Exchange an invitation code for access, recorded in the signed token.
+
+    Unknown, revoked, and expired codes get the same answer, so the endpoint
+    can't be used to learn which codes once existed.
+    """
+    invitation = invitation_store.find_by_code(request_body.code)
+    if invitation is None or not invitation.is_active():
+        raise HTTPException(
+            status_code=404,
+            detail="That invitation code isn't valid. Check it, or ask for a new one.",
+        )
+    config = portfolio_store.load()
+    progress = progress_service.decode(request_body.progress_token)
+    invitations = invitation_store.all()
+    before = resolve_access(config, progress, invitations).open_tiers
+    progress.add_invitation(invitation.id)
+    invitation_store.record_use(invitation.id)
+    after = resolve_access(config, progress, invitations).open_tiers
+    opened = [lv for lv in config.ordered_levels() if lv.id in after - before]
+    _record_visitor(config, progress, invitations, "invitation")
+    return InvitationRedeemResponse(
+        progress_token=progress_service.encode(progress),
+        label=invitation.label,
+        opened=[lv.id for lv in opened],
+        opened_names=[lv.name for lv in opened],
     )
 
 
 @router.post("/challenges/hint", response_model=HintResponse)
 @limiter.limit("30/minute")
 def challenge_hint(request: Request, request_body: HintRequest) -> HintResponse:
-    """Deliver a hint only when asked for, and only for an unlocked level."""
+    """Deliver a hint only when asked for, and only for a challenge tier's
+    own questions."""
     config = portfolio_store.load()
     progress = progress_service.decode(request_body.progress_token)
     try:
@@ -383,23 +606,20 @@ def challenge_hint(request: Request, request_body: HintRequest) -> HintResponse:
     return HintResponse(hint=hint)
 
 
-@router.get("/profile", response_model=ProfileResponse)
-def get_profile() -> ProfileResponse:
-    """Legacy public profile shape, backed by the portfolio branding config."""
-    branding = portfolio_store.load().branding
-    return ProfileResponse(
-        avatar_url=profile_service.public_profile().get("avatar_url"),
-        title=branding.site_name or None,
-        brief=branding.intro or None,
-    )
-
-
 @router.get("/profile/avatar", response_model=None)
-def get_avatar() -> FileResponse:
-    path = profile_service.avatar_path()
-    if not path:
+def get_avatar() -> StreamingResponse:
+    try:
+        found = profile_service.avatar_stream()
+    except StorageError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    if not found:
         raise HTTPException(status_code=404, detail="No avatar configured.")
-    return FileResponse(path)
+    stream, media_type = found
+    return StreamingResponse(
+        stream,
+        media_type=media_type,
+        headers={"Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 # =================================================================== admin ===
@@ -528,11 +748,67 @@ async def upload_document(
         raise HTTPException(
             status_code=500, detail=f"Ingestion failed: {scrub(str(exc))}"
         ) from exc
+    return UploadResponse(document=DocumentInfo(**record), message=_upload_message(record))
 
-    return UploadResponse(
-        document=DocumentInfo(**record),
-        message=f"Indexed {record['filename']} into {record['chunk_count']} chunks.",
+
+def _upload_message(record: dict) -> str:
+    if record.get("status") == "ready":
+        return f"Indexed {record['filename']} into {record['chunk_count']} chunks."
+    return f"{record['filename']} wasn't indexed. {record.get('error') or ''}".strip()
+
+
+@router.post("/documents/{document_id}/retry", response_model=UploadResponse)
+@limiter.limit("10/minute")
+def retry_document(
+    request: Request,
+    document_id: str,
+    _: None = Depends(verify_admin_key),
+) -> UploadResponse:
+    """Index a failed document again from its stored file."""
+    try:
+        record = ingestion_service.retry(document_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Document not found.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return UploadResponse(document=DocumentInfo(**record), message=_upload_message(record))
+
+
+@router.get("/documents/{document_id}/file", response_model=None)
+def download_document(
+    document_id: str,
+    _: None = Depends(verify_admin_key),
+) -> StreamingResponse:
+    """The original file, for the owner only. Visitors never get files."""
+    record = ingestion_service.registry.get(document_id)
+    if not record:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    try:
+        if record.get("source") == SOURCE_CONTENT:
+            # Content-folder files keep their local copy, wherever uploads go.
+            stream = LocalFiles().iter_bytes("documents", record["stored_filename"])
+        else:
+            stream = ingestion_service.files.iter_bytes("documents", record["stored_filename"])
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(status_code=404, detail="The stored file is missing.") from exc
+    except StorageError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    suffix = Path(record["stored_filename"]).suffix.lower()
+    return StreamingResponse(
+        stream,
+        media_type=CONTENT_TYPES.get(suffix, "application/octet-stream"),
+        headers={
+            "Content-Disposition": _attachment(record.get("filename") or f"document{suffix}"),
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
+
+
+def _attachment(filename: str) -> str:
+    """A Content-Disposition that is safe for any file name."""
+    ascii_name = "".join(c if 32 <= ord(c) < 127 and c not in '"\\;' else "_" for c in filename)
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename, safe='')}"
 
 
 @router.patch("/documents/{document_id}", response_model=DocumentInfo)
@@ -544,12 +820,15 @@ def update_document(
     config = portfolio_store.load()
     known = {level.id for level in config.levels}
     if payload.level_id is not None and payload.level_id not in known:
-        raise HTTPException(status_code=400, detail="Unknown level.")
+        raise HTTPException(status_code=400, detail="Unknown tier.")
+    if payload.invitation_id and invitation_store.get(payload.invitation_id) is None:
+        raise HTTPException(status_code=400, detail="Unknown invitation.")
     try:
         record = ingestion_service.registry.update(
             document_id,
             display_name=payload.display_name,
             level_id=payload.level_id,
+            invitation_id=payload.invitation_id,
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -578,6 +857,10 @@ def delete_document(
         ingestion_service.delete_document(document_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except StorageError as exc:
+        raise HTTPException(
+            status_code=502, detail=f"{exc} Nothing was removed; try again."
+        ) from exc
     return DeleteResponse(message="Document removed from index.", deleted_id=document_id)
 
 
@@ -594,25 +877,9 @@ def put_levels(
 ) -> LevelsResponse:
     ids = [level.id for level in payload.levels]
     if len(ids) != len(set(ids)):
-        raise HTTPException(status_code=400, detail="Level ids must be unique.")
+        raise HTTPException(status_code=400, detail="Tier ids must be unique.")
 
-    known = set(ids)
     for level in payload.levels:
-        # A rule pointing at a level that no longer exists would silently fail
-        # open, so reject it at save time rather than at retrieval time.
-        if level.unlock.type != "always" and level.unlock.level_id not in known:
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    f"“{level.name}” unlocks from a level that doesn't exist. "
-                    "Pick an existing level or set it to open from the start."
-                ),
-            )
-        if level.unlock.level_id == level.id:
-            raise HTTPException(
-                status_code=400,
-                detail=f"“{level.name}” can't unlock from itself.",
-            )
         question_ids = [c.id for c in level.challenges]
         if len(question_ids) != len(set(question_ids)):
             raise HTTPException(
@@ -624,6 +891,223 @@ def put_levels(
     config.levels = payload.levels
     portfolio_store.save(config)
     return LevelsResponse(levels=config.all_levels())
+
+
+# ------------------------------------------------------------- invitations
+
+
+def _reserved_counts() -> dict[str, int]:
+    ingestion_service.registry.reload()
+    counts: dict[str, int] = {}
+    for doc in ingestion_service.registry.list_documents():
+        if doc.get("invitation_id"):
+            counts[doc["invitation_id"]] = counts.get(doc["invitation_id"], 0) + 1
+    return counts
+
+
+def _invitation_info(invitation, counts: dict[str, int] | None = None) -> InvitationInfo:
+    counts = _reserved_counts() if counts is None else counts
+    return InvitationInfo(
+        id=invitation.id,
+        label=invitation.label,
+        tier_ids=invitation.tier_ids,
+        note=invitation.note,
+        status=invitation.status(),
+        created_at=invitation.created_at,
+        expires_at=invitation.expires_at,
+        revoked_at=invitation.revoked_at,
+        uses=invitation.uses,
+        last_used_at=invitation.last_used_at,
+        code_hint=invitation.code_hint,
+        document_count=counts.get(invitation.id, 0),
+    )
+
+
+def _check_tiers(tier_ids: list[str]) -> None:
+    known = {level.id for level in portfolio_store.load().levels}
+    unknown = [t for t in tier_ids if t not in known]
+    if unknown:
+        raise HTTPException(status_code=400, detail="Unknown tier in this invitation.")
+
+
+def _code_response(created) -> InvitationCodeResponse:
+    return InvitationCodeResponse(
+        invitation=_invitation_info(created.invitation),
+        code=created.code,
+        # A fragment, not a query: it never reaches the server, so the code
+        # stays out of access logs and referrers.
+        link=f"/#invite={created.code}",
+    )
+
+
+def _expiry(days: int | None) -> int | None:
+    import time
+
+    return int(time.time()) + days * DAY if days else None
+
+
+@router.get("/admin/invitations", response_model=InvitationListResponse)
+def list_invitations(_: None = Depends(verify_admin_key)) -> InvitationListResponse:
+    """Every invitation and its status. Codes are never listed: they aren't
+    stored, only their hashes."""
+    counts = _reserved_counts()
+    return InvitationListResponse(
+        invitations=[_invitation_info(i, counts) for i in invitation_store.all()]
+    )
+
+
+@router.post("/admin/invitations", response_model=InvitationCodeResponse)
+def create_invitation(
+    payload: InvitationCreateRequest, _: None = Depends(verify_admin_key)
+) -> InvitationCodeResponse:
+    """A new invitation. The response carries the code; it is shown once."""
+    _check_tiers(payload.tier_ids)
+    try:
+        created = invitation_store.create(
+            payload.label,
+            payload.tier_ids,
+            expires_at=_expiry(payload.expires_in_days),
+            note=payload.note,
+        )
+    except invitation_service.InvitationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _code_response(created)
+
+
+@router.patch("/admin/invitations/{invitation_id}", response_model=InvitationInfo)
+def update_invitation(
+    invitation_id: str,
+    payload: InvitationUpdateRequest,
+    _: None = Depends(verify_admin_key),
+) -> InvitationInfo:
+    fields: dict = {}
+    if payload.label is not None:
+        fields["label"] = payload.label
+    if payload.note is not None:
+        fields["note"] = payload.note
+    if payload.tier_ids is not None:
+        _check_tiers(payload.tier_ids)
+        fields["tier_ids"] = payload.tier_ids
+    if payload.never_expires:
+        fields["expires_at"] = None
+    elif payload.expires_in_days is not None:
+        fields["expires_at"] = _expiry(payload.expires_in_days)
+    try:
+        invitation = invitation_store.update(invitation_id, **fields)
+    except invitation_service.InvitationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return _invitation_info(invitation)
+
+
+@router.post("/admin/invitations/{invitation_id}/rotate", response_model=InvitationCodeResponse)
+def rotate_invitation(
+    invitation_id: str, _: None = Depends(verify_admin_key)
+) -> InvitationCodeResponse:
+    """Replace the code. The old link stops working; people who already used
+    it keep their access."""
+    try:
+        created = invitation_store.rotate(invitation_id)
+    except invitation_service.InvitationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return _code_response(created)
+
+
+@router.post("/admin/invitations/{invitation_id}/revoke", response_model=InvitationInfo)
+def revoke_invitation(
+    invitation_id: str, _: None = Depends(verify_admin_key)
+) -> InvitationInfo:
+    """End the invitation for everyone who used it, immediately."""
+    try:
+        invitation = invitation_store.revoke(invitation_id)
+    except invitation_service.InvitationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return _invitation_info(invitation)
+
+
+@router.delete("/admin/invitations/{invitation_id}", status_code=204, response_model=None)
+def delete_invitation(invitation_id: str, _: None = Depends(verify_admin_key)) -> Response:
+    """Remove an invitation. Refused while documents are reserved for it:
+    those would otherwise be readable by nobody, silently."""
+    reserved = _reserved_counts().get(invitation_id, 0)
+    if reserved:
+        noun = "document is" if reserved == 1 else "documents are"
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"{reserved} {noun} reserved for this invitation. Move them in "
+                "Knowledge first, or revoke the invitation instead."
+            ),
+        )
+    try:
+        invitation_store.delete(invitation_id)
+    except invitation_service.InvitationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return Response(status_code=204)
+
+
+@router.get("/admin/visitors", response_model=VisitorsResponse)
+def list_visitors(
+    limit: int = 200, _: None = Depends(verify_admin_key)
+) -> VisitorsResponse:
+    """Visitors who answered a question or used an invitation, newest first.
+    No IP addresses, answers, or anything a visitor typed."""
+    rows = visitor_log.recent(max(1, min(limit, 500)))
+    return VisitorsResponse(visitors=[VisitorRow(**row) for row in rows], total=len(rows))
+
+
+APPEARANCE_FIELDS = ("skin", "theme", "allow_visitor_colors", "accent", "appearance")
+
+
+def _appearance_response(branding: Branding) -> AppearanceResponse:
+    return AppearanceResponse(
+        skin=resolve_skin(branding.skin),
+        palette=resolve_color(skin_info(resolve_skin(branding.skin)), branding.theme),
+        visitor_palettes=branding.allow_visitor_colors,
+        accent=branding.accent,
+        **branding.appearance.model_dump(),
+        skins=list_skins(),
+    )
+
+
+@router.get("/appearance", response_model=AppearanceResponse)
+def get_appearance(_: None = Depends(verify_admin_key)) -> AppearanceResponse:
+    """The theme, its colour scheme, and presentation presets."""
+    return _appearance_response(portfolio_store.load().branding)
+
+
+@router.put("/appearance", response_model=AppearanceResponse)
+def put_appearance(
+    payload: AppearanceUpdate,
+    _: None = Depends(verify_admin_key),
+) -> AppearanceResponse:
+    """Save the public theme. Touches nothing but appearance."""
+    skin = skin_info(payload.skin)
+    if skin is None:
+        raise HTTPException(
+            status_code=422,
+            detail=f"There is no installed theme called '{payload.skin}'.",
+        )
+    accent = (payload.accent or "").strip() or None
+    if accent and not HEX_COLOR.match(accent):
+        raise HTTPException(status_code=422, detail="The accent must be a hex colour such as #9a3412.")
+    current = portfolio_store.load().branding
+    updated = current.model_copy(
+        update={
+            "skin": skin.id,
+            "theme": resolve_color(skin, payload.palette) or current.theme,
+            "allow_visitor_colors": payload.visitor_palettes,
+            "accent": accent,
+            "appearance": Appearance(
+                density=payload.density,
+                width=payload.width,
+                sidebar=payload.sidebar,
+                motion=payload.motion,
+                background=payload.background,
+            ),
+        }
+    )
+    config = portfolio_store.save_branding(updated)
+    return _appearance_response(config.branding)
 
 
 @router.get("/branding", response_model=BrandingResponse)
@@ -641,11 +1125,27 @@ def put_branding(
     payload: Branding,
     _: None = Depends(verify_admin_key),
 ) -> BrandingResponse:
-    if not skin_exists(payload.skin):
+    # Appearance belongs to PUT /appearance. A profile save that leaves these
+    # fields out keeps the saved theme instead of resetting it to defaults.
+    current = portfolio_store.load().branding
+    kept = {
+        field: getattr(current, field)
+        for field in APPEARANCE_FIELDS
+        if field not in payload.model_fields_set
+    }
+    if kept:
+        payload = payload.model_copy(update=kept)
+    skin = skin_info(payload.skin)
+    if skin is None:
         raise HTTPException(
             status_code=422,
             detail=f"There is no installed theme called '{payload.skin}'.",
         )
+    # A colour scheme the theme doesn't offer becomes its default one, so
+    # the saved config always says what visitors actually see.
+    color = resolve_color(skin, payload.theme)
+    if color and color != payload.theme:
+        payload = payload.model_copy(update={"theme": color})
     config = portfolio_store.save_branding(payload)
     return BrandingResponse(
         branding=config.branding,
@@ -664,27 +1164,6 @@ def put_owner(
     return OwnerResponse(owner=config.owner)
 
 
-@router.post("/profile/settings", response_model=ProfileResponse)
-def save_settings(
-    payload: SettingsRequest,
-    _: None = Depends(verify_admin_key),
-) -> ProfileResponse:
-    """Legacy title/brief endpoint, mapped onto the branding config."""
-    config = portfolio_store.load()
-    config.branding = config.branding.model_copy(
-        update={
-            "site_name": payload.title.strip() or config.branding.site_name,
-            "intro": payload.brief.strip(),
-        }
-    )
-    portfolio_store.save(config)
-    return ProfileResponse(
-        avatar_url=profile_service.public_profile().get("avatar_url"),
-        title=config.branding.site_name or None,
-        brief=config.branding.intro or None,
-    )
-
-
 @router.post("/profile/avatar", response_model=ProfileResponse)
 async def upload_avatar(
     file: UploadFile = File(...),
@@ -694,12 +1173,22 @@ async def upload_avatar(
         await profile_service.save_avatar(file)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return get_profile()
+    except StorageError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    branding = portfolio_store.load().branding
+    return ProfileResponse(
+        avatar_url=profile_service.public_profile().get("avatar_url"),
+        title=branding.site_name or None,
+        brief=branding.intro or None,
+    )
 
 
 @router.delete("/profile/avatar", status_code=204, response_model=None)
 def delete_avatar(_: None = Depends(verify_admin_key)) -> Response:
-    profile_service.delete_avatar()
+    try:
+        profile_service.delete_avatar()
+    except StorageError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
     return Response(status_code=204)
 
 
@@ -721,6 +1210,12 @@ def put_ai_config(
             embedding_model=payload.embedding_model,
             use_local_embeddings=payload.use_local_embeddings,
             clear_api_key=payload.clear_api_key,
+            embedding_provider=payload.embedding_provider,
+            anthropic_model=payload.anthropic_model,
+            gemini_model=payload.gemini_model,
+            gemini_embedding_model=payload.gemini_embedding_model,
+            compatible_model=payload.compatible_model,
+            compatible_embedding_model=payload.compatible_embedding_model,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -738,6 +1233,27 @@ from app.api.setup_routes import build_setup_router  # noqa: E402
 router.include_router(
     build_setup_router(ingestion_service, portfolio_store, verify_admin_key)
 )
+
+
+@router.get("/admin/index", response_model=IndexStatusResponse)
+def index_status(_: None = Depends(verify_admin_key)) -> IndexStatusResponse:
+    """How complete the search index is, and the last rebuild's result."""
+    return IndexStatusResponse(
+        **recovery.status(ingestion_service), blocked=recovery.blocked_reason(ingestion_service)
+    )
+
+
+@router.post("/admin/index/rebuild", response_model=IndexStatusResponse)
+@limiter.limit("3/minute")
+def rebuild_index(request: Request, _: None = Depends(verify_admin_key)) -> IndexStatusResponse:
+    """Re-embed the ready documents that have no vectors, from their files."""
+    reason = recovery.blocked_reason(ingestion_service)
+    if reason:
+        raise HTTPException(status_code=409, detail=reason)
+    if recovery.state.running:
+        raise HTTPException(status_code=409, detail="A rebuild is already running.")
+    recovery.rebuild_missing(ingestion_service)
+    return index_status(None)
 
 
 @router.post("/admin/reindex", response_model=DocumentListResponse)

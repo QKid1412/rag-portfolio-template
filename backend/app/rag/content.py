@@ -116,12 +116,16 @@ def sync_content(ingestion, root: Path, levels) -> SyncResult:
         for record in registry.list_documents()
         if record.get("source") == SOURCE and record.get("content_path")
     }
+    # With a database the records outlive the index (a wiped disk), so an
+    # unchanged file still needs indexing when its vectors are gone.
+    indexed = ingestion.vector_store.chunks_per_document()
 
     for relative, path, folder in content_files(root):
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         record = existing.pop(relative, None)
         stored_ok = record and (settings.upload_dir / record["stored_filename"]).exists()
-        if record and stored_ok and record.get("content_hash") == digest:
+        in_index = record and indexed.get(record["id"])
+        if record and stored_ok and in_index and record.get("content_hash") == digest:
             result.unchanged += 1
             continue
 
@@ -164,7 +168,9 @@ def sync_content(ingestion, root: Path, levels) -> SyncResult:
         except Exception as exc:  # noqa: BLE001 - one bad file must not stop the rest
             stored_path.unlink(missing_ok=True)
             registry.remove(document_id)
-            log.warning("Could not index content/%s: %s", relative, exc)
+            # The reason only: an exception's text could quote the file.
+            reason = str(exc) if isinstance(exc, ValueError) else exc.__class__.__name__
+            log.warning("Could not index content/%s: %s", relative, reason)
             result.failed.append(relative)
             continue
         (result.updated if record else result.added).append(relative)

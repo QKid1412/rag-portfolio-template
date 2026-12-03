@@ -7,13 +7,11 @@ venv/
 .env
 .pytest_cache/
 
-# Runtime data: uploads, vector index, live portfolio config, uploaded avatar.
-# The repo seed lives in config/portfolio.json instead.
-backend/data/uploads/*
-backend/data/chroma/*
-backend/data/portfolio/*
-backend/data/profile/*
-backend/data/models/
+# Runtime data: uploads, vector index, live portfolio config, uploaded avatar,
+# import backups, anything else the app writes there. Only the empty-folder
+# placeholders are tracked. The repo seed lives in config/portfolio.json.
+backend/data/**
+!backend/data/*/
 !backend/data/*/.gitkeep
 
 # vibe-deploy's local state and deploy logs

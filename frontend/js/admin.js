@@ -5,9 +5,11 @@ import { clear, el, qs } from "./core/dom.js";
 import { icon } from "./core/icons.js";
 import { createThemePicker } from "./core/theme.js";
 import { renderAI } from "./admin/ai.js";
+import { renderAppearance } from "./admin/appearance.js";
 import { renderBranding } from "./admin/branding.js";
 import { renderDocuments } from "./admin/documents.js";
 import { renderFooterSection } from "./admin/footer.js";
+import { renderInvitations, renderVisitors } from "./admin/invitations.js";
 import { renderLevels } from "./admin/levels.js";
 import { renderOverview } from "./admin/overview.js";
 import { renderQuestions } from "./admin/questions.js";
@@ -20,21 +22,33 @@ const SECTIONS = [
   { id: "overview", label: "Dashboard", icon: "compass", group: "", render: renderOverview },
   { id: "setup", label: "Quick setup", icon: "sparkles", group: "", render: renderSetup },
 
-  { id: "branding", label: "Profile & theme", icon: "palette", group: "Portfolio", render: renderBranding },
+  { id: "branding", label: "Profile", icon: "fileText", group: "Portfolio", render: renderBranding },
   { id: "footer", label: "Footer", icon: "quote", group: "Portfolio", render: renderFooterSection },
 
+  { id: "levels", label: "Access tiers", icon: "layers", group: "Access & Sharing", render: renderLevels },
+  { id: "invitations", label: "Invitations", icon: "key", group: "Access & Sharing", render: renderInvitations },
+  { id: "visitors", label: "Visitor progress", icon: "compass", group: "Access & Sharing", render: renderVisitors },
+
   { id: "documents", label: "Documents", icon: "fileText", group: "Knowledge", render: renderDocuments },
-  { id: "levels", label: "Levels & questions", icon: "layers", group: "Knowledge", render: renderLevels },
   { id: "questions", label: "Visitor questions", icon: "quote", group: "Knowledge", render: renderQuestions },
 
-  { id: "ai", label: "Provider & key", icon: "cpu", group: "AI", render: renderAI },
+  { id: "appearance", label: "Appearance", icon: "palette", group: "Appearance", render: renderAppearance },
 
-  { id: "settings", label: "Product mode", icon: "settings", group: "Settings", render: renderSettings },
+  // Answer behaviour lives here, apart from the portfolio's own voice, so a
+  // future persona can change how answers sound without touching access.
+  { id: "ai", label: "Provider & key", icon: "cpu", group: "AI Configuration", render: renderAI },
+  { id: "settings", label: "Answers & mode", icon: "settings", group: "AI Configuration", render: renderSettings },
 ];
 
 const tabsEl = qs("#admin-tabs");
 const panelEl = qs("#panel-content");
 const buttons = new Map();
+let shownId = null;
+/** The element the shown section renders into. */
+let mountEl = null;
+
+/** A section with unsaved work marks its mount `data-unsaved="true"`. */
+const hasUnsavedWork = () => mountEl?.dataset.unsaved === "true";
 
 /** Read the section from the URL hash so a console view is linkable. */
 function currentSection() {
@@ -50,15 +64,20 @@ async function show(sectionId, { focus = false } = {}) {
     button.tabIndex = id === section.id ? 0 : -1;
   }
 
-  clear(panelEl, skeletonList(3));
+  shownId = section.id;
+  // Each view renders into its own element, so a slow view the owner has
+  // already left finishes into a detached node instead of over this one.
+  const mount = el("div", {}, [skeletonList(3)]);
+  mountEl = mount;
+  clear(panelEl, mount);
   if (focus) qs("#panel").focus();
 
   try {
-    await section.render(panelEl, { goTo });
+    await section.render(mount, { goTo });
   } catch (error) {
-    if (handleAuthError(error)) return;
+    if (mount !== mountEl || handleAuthError(error)) return;
     clear(
-      panelEl,
+      mount,
       el("div", { className: "notice" }, [
         icon("alert"),
         el("div", {}, [
@@ -142,7 +161,17 @@ function init() {
   });
 
   buildTabs();
-  window.addEventListener("hashchange", () => show(currentSection(), { focus: true }));
+  window.addEventListener("hashchange", () => {
+    if (currentSection() === shownId) return;
+    if (hasUnsavedWork() && !window.confirm("Leave without saving? Your unsaved changes will be lost.")) {
+      history.replaceState(null, "", `#${shownId}`);
+      return;
+    }
+    show(currentSection(), { focus: true });
+  });
+  window.addEventListener("beforeunload", (event) => {
+    if (hasUnsavedWork()) event.preventDefault();
+  });
   show(currentSection());
 }
 

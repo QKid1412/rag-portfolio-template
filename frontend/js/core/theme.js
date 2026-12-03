@@ -1,58 +1,27 @@
 /**
- * Theme system.
+ * Colour palettes and colour menus.
  *
- * Themes are pure token swaps (see css/tokens.css) — switching one changes no
- * application logic and touches no component rule. The owner's configured
- * theme is the default; a visitor's explicit choice overrides it for them.
+ * Palettes are pure token swaps (see css/tokens.css) used by Classic and the
+ * console. Every skin may list its own colour schemes in skin.json; a
+ * visitor's choice among them goes through `app.colors` (core/colors.js).
  */
 
-import { el, qsa } from "./dom.js";
+import { el } from "./dom.js";
 import { icon } from "./icons.js";
 import { storageKey } from "./storage.js";
 
 const STORAGE_KEY = storageKey("theme");
 
 /**
- * The catalogue drives both the visitor switcher and the admin preview cards,
- * so a new theme is added in exactly two places: a token block in tokens.css
- * and a row here.
+ * The console's own palettes, listed in its colour menu. A palette is a
+ * token block in css/tokens.css plus a row here.
  */
-export const THEMES = [
-  {
-    id: "editorial",
-    name: "Editorial",
-    blurb: "Warm paper and ink. Typography-forward, magazine-like.",
-    swatch: "#9a3412",
-    preview: { bg: "#f7f5f0", surface: "#fffefb", text: "#1b1a17", muted: "#6b665c", border: "#e2ddd1", accent: "#9a3412", font: "'Playfair Display', Georgia, serif", radius: "8px" },
-  },
-  {
-    id: "minimal",
-    name: "Minimal",
-    blurb: "Cool neutral, near-invisible chrome. Clean and modern.",
-    swatch: "#1d4ed8",
-    preview: { bg: "#ffffff", surface: "#ffffff", text: "#16181d", muted: "#61656e", border: "#e4e6ea", accent: "#1d4ed8", font: "'Inter', system-ui, sans-serif", radius: "10px" },
-  },
-  {
-    id: "midnight",
-    name: "Midnight",
-    blurb: "Dark and sophisticated. Developer-oriented, not neon.",
-    swatch: "#e0a458",
-    preview: { bg: "#0d0f13", surface: "#14171d", text: "#e7e9ee", muted: "#9aa1af", border: "#262b35", accent: "#e0a458", font: "'Playfair Display', Georgia, serif", radius: "10px" },
-  },
-  {
-    id: "playful",
-    name: "Playful",
-    blurb: "Expressive and colourful, still typographic.",
-    swatch: "#d1345b",
-    preview: { bg: "#fdf7f2", surface: "#ffffff", text: "#23181a", muted: "#7a6167", border: "#f2ded2", accent: "#d1345b", font: "'Inter', system-ui, sans-serif", radius: "20px" },
-  },
-  {
-    id: "terminal",
-    name: "Terminal",
-    blurb: "Monospace throughout, phosphor accent, hard corners.",
-    swatch: "#4ade80",
-    preview: { bg: "#07090a", surface: "#0d1113", text: "#cfe3d4", muted: "#6f8a78", border: "#1d2a22", accent: "#4ade80", font: "'JetBrains Mono', monospace", radius: "2px" },
-  },
+const THEMES = [
+  { id: "editorial", name: "Editorial", swatch: "#9a3412" },
+  { id: "minimal", name: "Minimal", swatch: "#1d4ed8" },
+  { id: "midnight", name: "Midnight", swatch: "#e0a458" },
+  { id: "playful", name: "Playful", swatch: "#d1345b" },
+  { id: "terminal", name: "Terminal", swatch: "#4ade80" },
 ];
 
 const VALID = new Set(THEMES.map((theme) => theme.id));
@@ -65,16 +34,8 @@ function resolveThemeId(themeId) {
   return VALID.has(id) ? id : null;
 }
 
-function storedTheme() {
-  try {
-    return resolveThemeId(localStorage.getItem(STORAGE_KEY));
-  } catch {
-    return null;
-  }
-}
-
 /** Apply a theme to the document. `persist` records a visitor's own choice. */
-export function applyTheme(themeId, { persist = false } = {}) {
+function applyTheme(themeId, { persist = false } = {}) {
   const theme = resolveThemeId(themeId) || "editorial";
   document.documentElement.dataset.theme = theme;
   if (persist) {
@@ -89,13 +50,10 @@ export function applyTheme(themeId, { persist = false } = {}) {
 }
 
 /**
- * Set the owner's configured theme. A visitor's saved preference wins, so
- * changing the site theme never overrides someone's deliberate choice —
- * unless the owner turned visitor choice off (`allowVisitor: false`).
+ * Set the owner's accent colour over the palette, or clear it.
+ * Used by Classic, whose palettes read `--color-accent`.
  */
-export function applyConfiguredTheme(configuredTheme, accent, { allowVisitor = true } = {}) {
-  applyTheme((allowVisitor && storedTheme()) || configuredTheme);
-
+export function applyAccent(accent) {
   const root = document.documentElement;
   if (accent && /^#[0-9a-f]{3,8}$/i.test(accent)) {
     root.style.setProperty("--accent-override", accent);
@@ -111,15 +69,21 @@ export function currentTheme() {
 }
 
 /**
- * Build the look switcher: a menu of colour palettes and, when `skins` has
- * more than one entry, of whole themes too.
- * @param {{skins?: Array<{id, name}>, currentSkin?: string, onSkin?: (id) => void}} [options]
+ * Build a colour menu: a button that opens a list of colour schemes.
+ *
+ * With no options it lists the console palettes and saves the choice for
+ * the console. A skin passes its own: `createThemePicker({colors:
+ * app.colors.list, onChoose: app.colors.choose})`.
+ * @param {{colors?: Array<{id, name, swatch}>, onChoose?: (id) => void}} [options]
  */
-export function createThemePicker({ skins = [], currentSkin = "", onSkin = null } = {}) {
+export function createThemePicker({ colors = null, onChoose = null } = {}) {
+  const list = colors ?? THEMES;
+  const choose = onChoose ?? ((id) => applyTheme(id, { persist: true }));
+
   const menu = el("div", {
     className: "theme-menu",
     hidden: true,
-    attrs: { role: "menu", "aria-label": "Theme and colours" },
+    attrs: { role: "menu", "aria-label": "Colours" },
   });
 
   const button = el(
@@ -130,42 +94,24 @@ export function createThemePicker({ skins = [], currentSkin = "", onSkin = null 
       attrs: {
         "aria-haspopup": "true",
         "aria-expanded": "false",
-        "aria-label": "Change theme or colours",
+        "aria-label": "Change colours",
       },
     },
     [icon("palette")]
   );
 
-  const skinOptions =
-    skins.length > 1 && onSkin
-      ? skins.map((skin) =>
-          el(
-            "button",
-            {
-              type: "button",
-              className: "theme-option",
-              attrs: {
-                role: "menuitemradio",
-                "aria-checked": String(skin.id === currentSkin),
-              },
-              on: { click: () => onSkin(skin.id) },
-            },
-            [el("span", { className: "theme-swatch theme-swatch-skin" }), skin.name]
-          )
-        )
-      : [];
-
-  const options = THEMES.map((theme) =>
+  const options = list.map((color) =>
     el(
       "button",
       {
         type: "button",
         className: "theme-option",
         attrs: { role: "menuitemradio", "aria-checked": "false" },
-        dataset: { theme: theme.id },
+        dataset: { theme: color.id },
         on: {
           click: () => {
-            applyTheme(theme.id, { persist: true });
+            choose(color.id);
+            syncChecked();
             close();
             button.focus();
           },
@@ -174,24 +120,17 @@ export function createThemePicker({ skins = [], currentSkin = "", onSkin = null 
       [
         el("span", {
           className: "theme-swatch",
-          attrs: { style: `background:${theme.swatch}` },
+          attrs: { style: `background:${color.swatch || "currentColor"}` },
         }),
-        theme.name,
+        color.name,
       ]
     )
   );
-  if (skinOptions.length) {
-    menu.append(
-      el("p", { className: "theme-menu-label", text: "Theme" }),
-      ...skinOptions,
-      el("p", { className: "theme-menu-label", text: "Colours" })
-    );
-  }
   menu.append(...options);
 
   function syncChecked() {
     const active = currentTheme();
-    for (const option of options.filter((node) => node.dataset.theme)) {
+    for (const option of options) {
       option.setAttribute("aria-checked", String(option.dataset.theme === active));
     }
   }
@@ -200,7 +139,7 @@ export function createThemePicker({ skins = [], currentSkin = "", onSkin = null 
     syncChecked();
     menu.hidden = false;
     button.setAttribute("aria-expanded", "true");
-    allOptions[0]?.focus();
+    options[0]?.focus();
     document.addEventListener("click", onOutsideClick, true);
     document.addEventListener("keydown", onKeydown);
   }
@@ -224,23 +163,57 @@ export function createThemePicker({ skins = [], currentSkin = "", onSkin = null 
     }
     if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
     event.preventDefault();
-    const index = allOptions.indexOf(document.activeElement);
+    const index = options.indexOf(document.activeElement);
     const next = event.key === "ArrowDown" ? index + 1 : index - 1;
-    allOptions[(next + allOptions.length) % allOptions.length].focus();
+    options[(next + options.length) % options.length].focus();
   }
 
-  const allOptions = [...skinOptions, ...options];
   button.addEventListener("click", () => (menu.hidden ? open() : close()));
   document.addEventListener("themechange", syncChecked);
+  document.addEventListener("colorchange", syncChecked);
 
   const wrapper = el("div", { className: "theme-picker" }, [button, menu]);
   syncChecked();
   return wrapper;
 }
 
-/** Apply the stored preference immediately, before first paint. */
-export function bootTheme() {
-  applyTheme(storedTheme() || "editorial");
+/**
+ * The visitor's colour choice as a row of swatches: a real radio group, so
+ * arrow keys move between schemes and screen readers announce one question.
+ * Returns null when the visitor can't change colours. Style it under your
+ * skin's root class: `.kit-colors`, `.kit-color`, `.kit-swatch`,
+ * `.kit-color-name` (visually hidden unless you show it).
+ * @param {{list, current, canChange, choose}} colors - `app.colors`
+ */
+export function colorChoices(colors, { legend = "Colours", showNames = false } = {}) {
+  if (!colors?.canChange) return null;
+  const name = `kit-color-${Math.random().toString(36).slice(2, 8)}`;
+  const inputs = colors.list.map((color) =>
+    el("input", {
+      type: "radio",
+      name,
+      value: color.id,
+      className: "kit-color-input",
+      checked: color.id === colors.current,
+      on: { change: () => colors.choose(color.id) },
+    })
+  );
+  const sync = () => {
+    const active = currentTheme();
+    for (const input of inputs) input.checked = input.value === active;
+  };
+  document.addEventListener("colorchange", sync);
+  return el("fieldset", { className: "kit-colors" }, [
+    el("legend", { className: showNames ? "kit-colors-legend" : "sr-only", text: legend }),
+    ...colors.list.map((color, index) =>
+      el("label", { className: "kit-color", attrs: { title: color.name } }, [
+        inputs[index],
+        el("span", {
+          className: "kit-swatch",
+          attrs: { "aria-hidden": "true", style: `--swatch:${color.swatch || "currentColor"}` },
+        }),
+        el("span", { className: showNames ? "kit-color-name" : "sr-only", text: color.name }),
+      ])
+    ),
+  ]);
 }
-
-export { qsa };

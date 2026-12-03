@@ -35,21 +35,36 @@ class Settings(BaseSettings):
     )
 
     # --- LLM (env defaults; the admin panel can override these at runtime) ---
+    # Which provider answers: auto | openai | anthropic | gemini |
+    # openai_compatible | local. "auto" takes the first one with a usable key,
+    # in that order, else the local processor. See app/services/ai_config.py.
+    ai_provider: str = "auto"
+    # Which provider embeds documents and questions: auto | openai | gemini |
+    # openai_compatible | local. "auto" uses the answer provider's own
+    # embeddings when it has them, else an OpenAI key, else a Gemini key, else
+    # local. USE_LOCAL_EMBEDDINGS=true still forces local.
+    embedding_provider: str = "auto"
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
     openai_embedding_model: str = "text-embedding-3-small"
+    # Anthropic (Claude). No embeddings API: pair it with another embedding
+    # provider or local embeddings.
+    anthropic_api_key: str = ""
+    anthropic_model: str = "claude-sonnet-5-5"
+    # Google Gemini, through Google's OpenAI-compatible endpoint.
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_embedding_model: str = "gemini-embedding-2"
+    # Any other OpenAI-compatible API (DeepSeek, Groq, Mistral, OpenRouter, a
+    # local Ollama or LM Studio...). The base URL is set here only, never from
+    # the console: it decides where the key is sent.
+    openai_compatible_base_url: str = ""
+    openai_compatible_api_key: str = ""
+    openai_compatible_model: str = ""
+    # Blank: this provider is not used for embeddings.
+    openai_compatible_embedding_model: str = ""
     use_local_embeddings: bool = False
     local_processor_enabled: bool = True
-
-    @property
-    def openai_enabled(self) -> bool:
-        """Whether the .env-provided key is usable.
-
-        Runtime resolution (env + admin overrides) lives in app.llm.factory;
-        this stays for backwards compatibility and bootstrap-time checks.
-        """
-        key = self.openai_api_key.strip()
-        return looks_like_real_key(key) and key.startswith("sk-")
 
     # --- Admin / transport security ---
     admin_api_key: str = ""
@@ -74,6 +89,14 @@ class Settings(BaseSettings):
     progress_secret: str = ""
     progress_token_days: int = 90
 
+    # --- Database (optional) ---
+    # Neon's *pooled* connection string (host ends in -pooler). Unset: data
+    # stays in JSON files under backend/data. See app/db/__init__.py.
+    database_url: str = ""
+    database_pool_size: int = 4
+    # Seconds to wait for a connection. Neon wakes from idle in about a second.
+    database_timeout: float = 10.0
+
     # --- Storage ---
     upload_dir: Path = ROOT_DIR / "backend" / "data" / "uploads"
     chroma_dir: Path = ROOT_DIR / "backend" / "data" / "chroma"
@@ -83,7 +106,21 @@ class Settings(BaseSettings):
     # survive hosts that wipe the disk. See content/README.md.
     content_dir: Path = ROOT_DIR / "content"
     avatar_max_bytes: int = 2 * 1024 * 1024
+    upload_max_bytes: int = 10 * 1024 * 1024
+    # At startup, re-embed ready documents whose vectors are missing (a host
+    # that wiped its disk), from their stored originals. See app/rag/recovery.py.
+    rebuild_index_on_start: bool = True
     collection_name: str = "portfolio_docs"
+
+    # --- File storage (optional): a private Cloudflare R2 bucket ---
+    # Unset: uploads and the avatar stay in upload_dir / profile_dir. Set the
+    # keys, the bucket, and the account id (or the full endpoint URL) to keep
+    # them in R2 instead. See app/services/files.py.
+    r2_account_id: str = ""
+    r2_access_key_id: str = ""
+    r2_secret_access_key: str = ""
+    r2_bucket_name: str = ""
+    r2_endpoint_url: str = ""
 
     # --- Retrieval ---
     chunk_size: int = 800

@@ -7,7 +7,7 @@
  * verifies on every request and which grants nothing if tampered with.
  */
 
-import { storageKey } from "./storage.js";
+import { isPreview, storageKey, store } from "./storage.js";
 
 const BASE = "/api/v1";
 const PROGRESS_KEY = storageKey("progress");
@@ -55,7 +55,7 @@ async function request(path, { method = "GET", body, headers = {} } = {}) {
 /** Read the signed progress token from local storage, if any. */
 export function loadProgressToken() {
   try {
-    return localStorage.getItem(PROGRESS_KEY) || null;
+    return store.getItem(PROGRESS_KEY) || null;
   } catch {
     return null; // Private mode or storage disabled — start fresh each visit.
   }
@@ -64,7 +64,7 @@ export function loadProgressToken() {
 export function saveProgressToken(token) {
   if (!token) return;
   try {
-    localStorage.setItem(PROGRESS_KEY, token);
+    store.setItem(PROGRESS_KEY, token);
   } catch {
     /* Progress simply won't persist; the session still works. */
   }
@@ -72,7 +72,7 @@ export function saveProgressToken(token) {
 
 export function clearProgressToken() {
   try {
-    localStorage.removeItem(PROGRESS_KEY);
+    store.removeItem(PROGRESS_KEY);
   } catch {
     /* nothing to do */
   }
@@ -91,19 +91,20 @@ export const api = {
   /**
    * Ask a question.
    * @param {string} question
-   * @param {{token?: string, history?: Array, visitorId?: string|null}} [options]
+   * @param {{token?: string, history?: Array}} [options]
    *   `history` is the recent conversation, sent so follow-ups like "why did
    *   you use it?" can be resolved. It never widens what may be retrieved —
    *   the signed progress token alone decides that, server-side.
    */
-  ask(question, { token = loadProgressToken(), history = [], visitorId = null } = {}) {
+  ask(question, { token = loadProgressToken(), history = [] } = {}) {
     return request("/query", {
       method: "POST",
       body: {
         question,
         progress_token: token,
         history,
-        visitor_id: visitorId,
+        // The console preview's questions stay out of the visitor log.
+        preview: isPreview,
       },
     });
   },
@@ -124,6 +125,13 @@ export const api = {
     return request("/challenges/hint", {
       method: "POST",
       body: { level_id: levelId, challenge_id: challengeId, progress_token: token },
+    });
+  },
+
+  redeemInvitation(code, token = loadProgressToken()) {
+    return request("/invitations/redeem", {
+      method: "POST",
+      body: { code, progress_token: token },
     });
   },
 
@@ -148,12 +156,18 @@ export const api = {
     request("/documents/reorder", { method: "POST", body: { ordered_ids: orderedIds } }),
   deleteDocument: (id) =>
     request(`/documents/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  retryDocument: (id) =>
+    request(`/documents/${encodeURIComponent(id)}/retry`, { method: "POST" }),
+  // Owner-only download; the session cookie authorizes it.
+  documentFileUrl: (id) => `${BASE}/documents/${encodeURIComponent(id)}/file`,
 
   levels: () => request("/levels"),
   saveLevels: (levels) => request("/levels", { method: "PUT", body: { levels } }),
 
   branding: () => request("/branding"),
   skins: () => request("/skins"),
+  appearance: () => request("/appearance"),
+  saveAppearance: (appearance) => request("/appearance", { method: "PUT", body: appearance }),
   saveBranding: (branding) => request("/branding", { method: "PUT", body: branding }),
   saveOwner: (owner) => request("/owner", { method: "PUT", body: owner }),
 
@@ -174,6 +188,21 @@ export const api = {
   saveAiConfig: (changes) => request("/ai", { method: "PUT", body: changes }),
 
   reindex: () => request("/admin/reindex", { method: "POST" }),
+  indexStatus: () => request("/admin/index"),
+  rebuildIndex: () => request("/admin/index/rebuild", { method: "POST" }),
+
+  invitations: () => request("/admin/invitations"),
+  createInvitation: (invitation) =>
+    request("/admin/invitations", { method: "POST", body: invitation }),
+  updateInvitation: (id, changes) =>
+    request(`/admin/invitations/${encodeURIComponent(id)}`, { method: "PATCH", body: changes }),
+  rotateInvitation: (id) =>
+    request(`/admin/invitations/${encodeURIComponent(id)}/rotate`, { method: "POST" }),
+  revokeInvitation: (id) =>
+    request(`/admin/invitations/${encodeURIComponent(id)}/revoke`, { method: "POST" }),
+  deleteInvitation: (id) =>
+    request(`/admin/invitations/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  visitors: () => request("/admin/visitors"),
 
   visitorQuestions({ search = "", status = "all", days = null } = {}) {
     const params = new URLSearchParams({ search, status });

@@ -304,15 +304,19 @@ def run(base_url: str, admin_key: str) -> int:
     # is the point of the check), so on a site with a key -- any live one --
     # this would leave every answer failing.
     status, before = admin.get("/api/v1/ai")
-    if before.get("api_key_configured", False):
+    if before.get("api_key_configured", False) or before.get("configured_providers"):
+        # Any configured provider counts: the probe would take over answering
+        # and embeddings ("auto" tries OpenAI first) while it is set.
         skip("API key handling (set, mask, clear)",
              "a key is configured; probing would replace it")
         # Masked hints are "sk-abc…wxyz" or "configured"; a real key is
         # much longer than either.
-        hint = str(before.get("api_key_hint") or "")
-        check("the configured key is shown only as a masked hint",
-              hint == "configured" or ("…" in hint and len(hint) <= 12),
-              f"hint={hint}")
+        hints = [str(p.get("key_hint")) for p in before.get("providers", []) if p.get("key_hint")]
+        if before.get("api_key_hint"):
+            hints.append(str(before["api_key_hint"]))
+        check("configured keys are shown only as masked hints",
+              all(h == "configured" or ("…" in h and len(h) <= 12) for h in hints),
+              f"hints={hints}")
     else:
         probe = "sk-verifyprobe-0000000000000000000000"
         status, saved = admin.json_request("PUT", "/api/v1/ai", {"api_key": probe})

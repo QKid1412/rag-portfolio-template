@@ -19,7 +19,7 @@ from app.llm import factory  # noqa: E402
 from app.llm.base import Verdict  # noqa: E402
 from app.llm.daily_cap import DailyCap  # noqa: E402
 from app.portfolio import challenges  # noqa: E402
-from app.portfolio.models import Challenge, Level, PortfolioConfig, UnlockRule  # noqa: E402
+from app.portfolio.models import Challenge, Level, PortfolioConfig  # noqa: E402
 from app.portfolio.progress import Progress  # noqa: E402
 
 DAY = 86_400
@@ -109,8 +109,7 @@ def test_the_owner_is_told_once_when_the_cap_is_reached(cap_of_one, monkeypatch)
 
 def _grading_setup(challenge_type, expected):
     level = Level(
-        id="open", name="Open", order=1, visibility="public",
-        unlock=UnlockRule(type="always"),
+        id="open", name="Open", order=1, access="challenge", require_all=True,
         challenges=[
             Challenge(id="a", type=challenge_type, prompt="What do they build?", expected=expected),
             Challenge(id="b", type=challenge_type, prompt="And then?", expected=expected),

@@ -21,6 +21,34 @@ body { margin: 0; }
 }
 .skip-link:focus { top: 1rem; }
 
+/* Motion. The owner's setting is <html data-motion="off|subtle|standard">;
+   "off", or the visitor's reduced-motion preference, stops all animation
+   and transitions here, so a skin can't forget to. Skins keep decorative
+   motion behind :root[data-motion="standard"]. */
+:root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* The owner's console preview: nothing here is saved. */
+:root[data-preview="true"] body::after {
+  content: "Preview · not saved";
+  position: fixed; right: 0.5rem; bottom: 0.5rem; z-index: 1000;
+  padding: 0.2rem 0.5rem; border-radius: 4px;
+  font: 600 11px/1.4 system-ui, sans-serif; letter-spacing: 0.02em;
+  background: #111; color: #fff; opacity: 0.85; pointer-events: none;
+}
+
 /* Until the skin mounts: a blank page, not a flash of unstyled markup. */
 #app[aria-busy="true"] { min-height: 100vh; }
 .boot-error { max-width: 36rem; margin: 4rem auto; padding: 0 1rem; font-family: system-ui, sans-serif; }

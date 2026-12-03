@@ -73,7 +73,7 @@ def load_cases() -> list[dict]:
 def build_config(contacts: bool = True):
     from app.portfolio.models import (
         Branding, Challenge, ContactLink, Footer, Level, Owner,
-        PortfolioConfig, PortfolioSettings, UnlockRule,
+        PortfolioConfig, PortfolioSettings,
     )
 
     def gate(level_id: str, source: str) -> list:
@@ -85,14 +85,13 @@ def build_config(contacts: bool = True):
         owner=Owner(),  # blank: the profile fallback must not answer for documents
         footer=Footer(contacts=[ContactLink(**c) for c in CONTACTS] if contacts else []),
         levels=[
-            Level(id="surface", name="The Surface", order=1, visibility="public",
-                  unlock=UnlockRule(type="always"), challenges=gate("surface", "")),
-            Level(id="work", name="The Work", order=2,
-                  unlock=UnlockRule(type="challenges", level_id="surface"), challenges=gate("work", "")),
-            Level(id="projects", name="The Projects", order=3,
-                  unlock=UnlockRule(type="challenges", level_id="work"), challenges=gate("projects", "")),
-            Level(id="backstage", name="Behind the Scenes", order=4, visibility="secret",
-                  unlock=UnlockRule(type="previous_level", level_id="projects")),
+            Level(id="surface", name="The Surface", order=1, access="public"),
+            Level(id="work", name="The Work", order=2, access="challenge",
+                  challenges=gate("work", "")),
+            Level(id="projects", name="The Projects", order=3, access="challenge",
+                  challenges=gate("projects", "")),
+            # Never advertised: only an invitation opens it.
+            Level(id="backstage", name="Behind the Scenes", order=4, access="invitation"),
         ],
     )
 
@@ -132,7 +131,7 @@ def evaluation_environment():
         name: getattr(settings, name)
         for name in ("upload_dir", "chroma_dir", "portfolio_dir", "collection_name", "openai_api_key")
     }
-    saved_ai_path = ai_config._store.path
+    saved_ai_path = ai_config.get_store().path
     try:
         settings.upload_dir = tmp / "uploads"
         settings.chroma_dir = tmp / "chroma"
@@ -141,13 +140,13 @@ def evaluation_environment():
         settings.openai_api_key = ""
         for directory in (settings.upload_dir, settings.chroma_dir, settings.portfolio_dir):
             directory.mkdir(parents=True, exist_ok=True)
-        ai_config._store.path = tmp / "portfolio" / "ai.json"
+        ai_config.get_store().path = tmp / "portfolio" / "ai.json"
         vector_store.reset_embedding_service()
         yield tmp
     finally:
         for name, value in saved.items():
             setattr(settings, name, value)
-        ai_config._store.path = saved_ai_path
+        ai_config.get_store().path = saved_ai_path
         vector_store.reset_embedding_service()
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -171,12 +170,15 @@ def _ingest_corpus():
 
 
 def _policy(config, registry, scope: str):
-    from app.rag.access import AccessPolicy, unrestricted_policy
+    from app.portfolio.unlocking import Access
+    from app.rag.access import AccessPolicy, readable_documents, unrestricted_policy
 
     if scope == "knowledge":
         return unrestricted_policy()
     unlocked = SCOPES[scope]
-    allowed = registry.documents_for_levels(unlocked, config.entry_level_id())
+    allowed = readable_documents(
+        config, registry, Access(open_tiers=frozenset(unlocked), invitations=frozenset())
+    )
     return AccessPolicy(
         allowed_document_ids=allowed, unlocked_level_ids=frozenset(unlocked), unrestricted=False
     )
