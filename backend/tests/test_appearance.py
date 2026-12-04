@@ -24,6 +24,7 @@ DEFAULTS = {
     "sidebar": "show",
     "motion": "subtle",
     "background": "ambient",
+    "chat": "reading",
 }
 
 
@@ -171,6 +172,7 @@ def test_a_palette_from_another_theme_falls_back_to_this_themes_first(setup):
         {"density": "huge"},
         {"motion": "wild"},
         {"sidebar": "left"},
+        {"chat": "speech"},
         {"accent": "red"},
         {"accent": "#12345g"},
     ],
@@ -316,12 +318,21 @@ def test_saving_other_settings_keeps_the_theme(setup):
     assert (body["skin"], body["palette"], body["density"]) == ("shell", "ice", "compact")
 
 
+def test_the_message_style_is_saved_and_shown_to_visitors(setup):
+    client, _, _ = setup
+    owner = owner_of(client)
+    assert save(owner, chat="bubbles").status_code == 200
+    assert owner.get("/api/v1/appearance").json()["chat"] == "bubbles"
+    assert attrs(visitor_of(client).get("/").text)["chat"] == "bubbles"
+
+
 def test_themes_declare_only_the_options_they_support(setup):
     client, _, _ = setup
     skins = {skin["id"]: skin for skin in owner_of(client).get("/api/v1/appearance").json()["skins"]}
     assert "sidebar" in skins["classic"]["options"]
     assert "sidebar" not in skins["shell"]["options"]
+    assert "chat" in skins["classic"]["options"]
     for skin in skins.values():
         # Motion applies to every theme, so no theme declares it.
         assert "motion" not in skin["options"]
-        assert set(skin["options"]) <= {"density", "width", "sidebar", "background", "accent"}
+        assert set(skin["options"]) <= {"chat", "density", "width", "sidebar", "background", "accent"}

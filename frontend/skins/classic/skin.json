@@ -1,7 +1,7 @@
 {
   "name": "Classic",
-  "description": "An editorial reading layout: the conversation beside a rail of levels.",
-  "options": ["density", "width", "sidebar", "accent"],
+  "description": "An editorial reading layout: the conversation beside a rail of levels. Messages read as an interview, or as chat bubbles or cards.",
+  "options": ["chat", "density", "width", "sidebar", "accent"],
   "colors": [
     {"id": "editorial", "name": "Editorial", "swatch": "#9a3412", "background": "#f7f5f0", "text": "#1b1a17"},
     {"id": "minimal", "name": "Minimal", "swatch": "#1d4ed8", "background": "#ffffff", "text": "#16181d"},

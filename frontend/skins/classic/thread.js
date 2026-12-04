@@ -28,10 +28,47 @@ const STAGES = [
 
 export class Thread {
   /** @param {HTMLElement} scroller @param {HTMLElement} inner */
-  constructor(scroller, inner) {
+  constructor(scroller, inner, { speaker = "" } = {}) {
     this.scroller = scroller;
     this.inner = inner;
     this.pending = null;
+    /** Who answers, shown above each answer in the "cards" message style. */
+    this.speaker = speaker;
+  }
+
+  /**
+   * A quiet bar at the top: an earlier visit's conversation is kept but not
+   * shown, so the page opens clean. Showing it puts it back above this visit.
+   */
+  addEarlierNotice(count, { onShow, onClear }) {
+    const label = count === 1 ? "You asked 1 question last time." : `You asked ${count} questions last time.`;
+    const notice = el("div", { className: "earlier-notice", attrs: { role: "group", "aria-label": "Earlier conversation" } }, [
+      el("span", { className: "earlier-label", text: label }),
+      el("span", { className: "earlier-actions" }, [
+        el("button", { type: "button", className: "btn btn-ghost btn-sm", on: { click: onShow } }, ["Show it"]),
+        el("button", { type: "button", className: "btn btn-ghost btn-sm", on: { click: onClear } }, ["Start over"]),
+      ]),
+    ]);
+    this.inner.prepend(notice);
+  }
+
+  /** Replace the notice with the earlier messages, above this visit's. */
+  showEarlier(messages, { onClear } = {}) {
+    const box = el("div", { className: "earlier" });
+    const inner = this.inner;
+    this.inner = box;
+    this.restore(messages, { onClear });
+    this.inner = inner;
+    inner.querySelector(".welcome")?.remove();
+    const notice = inner.querySelector(".earlier-notice");
+    if (notice) notice.replaceWith(box);
+    else inner.prepend(box);
+    if (box.nextElementSibling) {
+      box.after(el("div", { className: "resumed", attrs: { role: "separator" } }, [
+        el("span", { className: "eyebrow", text: "This visit" }),
+      ]));
+    }
+    scrollToEnd(this.scroller);
   }
 
   /** Render the first-visit welcome state. */
@@ -68,7 +105,7 @@ export class Thread {
 
   addUser(text) {
     this._append(
-      el("div", { className: "message message-user" }, [
+      el("div", { className: "message message-user", dataset: { speaker: "You" } }, [
         el("div", { className: "bubble", text }),
       ])
     );
@@ -88,7 +125,7 @@ export class Thread {
     );
 
     this._append(
-      el("div", { className: "message message-assistant" }, [
+      el("div", { className: "message message-assistant", dataset: { speaker: this.speaker } }, [
         el("div", { className: "bubble", text }),
         usable.length ? renderActions(usable) : null,
         sources.length ? renderSources(sources) : null,
@@ -107,7 +144,7 @@ export class Thread {
   restore(messages, { onClear } = {}) {
     this._append(
       el("div", { className: "resumed", attrs: { role: "separator" } }, [
-        el("span", { className: "eyebrow", text: "Picking up where you left off" }),
+        el("span", { className: "eyebrow", text: "Earlier conversation" }),
         onClear
           ? el(
               "button",

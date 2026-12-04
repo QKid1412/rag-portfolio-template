@@ -121,6 +121,9 @@ def test_installed_skins_are_listed_with_the_default_first(client):
     ids = [skin["id"] for skin in skins]
     assert ids[0] == "classic"
     assert "shell" in ids
+    assert "interview" in ids
+    interview = next(skin for skin in skins if skin["id"] == "interview")
+    assert [color["id"] for color in interview["colors"]] == ["newsprint", "riso", "noir"]
     assert client.get("/api/v1/portfolio/state").json()["skins"] == skins
 
 

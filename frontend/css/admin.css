@@ -49,6 +49,13 @@
   font-weight: 600;
 }
 
+/* position: relative makes each scroller the containing block of the
+   visually hidden (absolutely positioned) inputs inside it; without it they
+   are placed against the page, which then grows taller than the window and
+   scrolls the whole console out of view. */
+.admin-nav,
+.admin-panel { position: relative; }
+
 .admin-panel {
   overflow-y: auto;
   padding: var(--space-xl);

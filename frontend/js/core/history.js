@@ -52,6 +52,23 @@ function write(messages) {
 export class Conversation {
   constructor() {
     this.messages = read()?.messages ?? [];
+    /**
+     * Where this visit begins. Messages before it are an earlier visit's:
+     * kept, but hidden until the visitor asks to see them, and not sent as
+     * context, so a fresh page starts a fresh conversation.
+     */
+    this.visitStart = this.messages.length;
+    this.earlierShown = false;
+  }
+
+  /** Messages from earlier visits, oldest first. */
+  get earlier() {
+    return this.messages.slice(0, this.visitStart);
+  }
+
+  /** Messages from this visit, oldest first. */
+  get current() {
+    return this.messages.slice(this.visitStart);
   }
 
   get isEmpty() {
@@ -75,7 +92,9 @@ export class Conversation {
     this.messages.push(message);
     // Trim from the front: the recent conversation is the part worth keeping.
     if (this.messages.length > MAX_MESSAGES) {
+      const dropped = this.messages.length - MAX_MESSAGES;
       this.messages = this.messages.slice(-MAX_MESSAGES);
+      this.visitStart = Math.max(0, this.visitStart - dropped);
     }
     write(this.messages);
     return message;
@@ -88,7 +107,7 @@ export class Conversation {
    * a turn the assistant should try to resolve a reference against.
    */
   context(limit = CONTEXT_TURNS) {
-    return this.messages
+    return (this.earlierShown ? this.messages : this.current)
       .filter((message) => message.role === "user" || message.role === "assistant")
       .slice(-limit)
       .map((message) => ({ role: message.role, content: message.content }));
@@ -96,6 +115,8 @@ export class Conversation {
 
   clear() {
     this.messages = [];
+    this.visitStart = 0;
+    this.earlierShown = false;
     try {
       store.removeItem(KEY);
     } catch {

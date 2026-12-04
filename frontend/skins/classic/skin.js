@@ -23,7 +23,9 @@ export function mount(root, app) {
   const dom = buildShell();
   root.replaceChildren(dom.shell);
 
-  const thread = new Thread(dom.thread, dom.threadInner);
+  const thread = new Thread(dom.thread, dom.threadInner, {
+    speaker: app.owner?.name || app.siteName,
+  });
   const sheet = new Sheet();
   const railSheet = new Sheet();
   const rail = new Rail(dom.rail, openLevel, openInvite);
@@ -274,30 +276,36 @@ export function mount(root, app) {
   render();
   app.on("state", render);
 
-  if (!app.history.length) {
-    thread.renderWelcome(
-      { ...app.branding, welcome_message: app.copy("welcome_message") },
-      (question) => {
-        dom.input.value = question;
-        ask(question);
-      }
-    );
-    if (app.isEmpty) {
-      // Keep the welcome visible — this notice explains the empty portfolio.
-      thread.addSystem(
-        "There's nothing here to ask about yet. If this is your portfolio, add documents from the admin console.",
-        { keepWelcome: true }
-      );
+  // Every visit opens clean. An earlier conversation is kept, one click away.
+  thread.renderWelcome(
+    { ...app.branding, welcome_message: app.copy("welcome_message") },
+    (question) => {
+      dom.input.value = question;
+      ask(question);
     }
-  } else {
-    thread.restore(app.history, {
-      onClear: () => {
-        app.clearHistory();
-        // Open tiers live in the signed token, so starting over keeps them.
-        window.location.reload();
+  );
+  if (app.isEmpty) {
+    // Keep the welcome visible — this notice explains the empty portfolio.
+    thread.addSystem(
+      "There's nothing here to ask about yet. If this is your portfolio, add documents from the admin console.",
+      { keepWelcome: true }
+    );
+  }
+  const startOver = () => {
+    app.clearHistory();
+    // Open tiers live in the signed token, so starting over keeps them.
+    window.location.reload();
+  };
+  const earlier = app.earlier;
+  if (earlier.length) {
+    const asked = earlier.filter((message) => message.role === "user").length;
+    thread.addEarlierNotice(asked || earlier.length, {
+      onShow: () => {
+        thread.showEarlier(app.revealEarlier(), { onClear: startOver });
+        announce("Your earlier conversation is shown.");
       },
+      onClear: startOver,
     });
-    announce("Your previous conversation was restored.");
   }
 
   // An invitation link this page was opened with.

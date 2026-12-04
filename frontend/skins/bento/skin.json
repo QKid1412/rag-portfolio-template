@@ -1,0 +1,11 @@
+{
+  "name": "Bento",
+  "description": "A showcase theme: a profile dashboard of tiles with the chat as the big tile. Answers from the public portfolio; no optional tiers.",
+  "options": ["density", "width", "background", "chat"],
+  "colors": [
+    {"id": "graphite", "name": "Graphite", "swatch": "#b4a1ff", "background": "#08080b", "text": "#ededf2"},
+    {"id": "cloud", "name": "Cloud", "swatch": "#4f46e5", "background": "#eef0f5", "text": "#0f172a"},
+    {"id": "matcha", "name": "Matcha", "swatch": "#3f6212", "background": "#edf1e4", "text": "#1a2414"},
+    {"id": "sunset", "name": "Sunset", "swatch": "#c2410c", "background": "#fff3e6", "text": "#2a1708"}
+  ]
+}

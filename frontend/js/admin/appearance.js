@@ -25,10 +25,17 @@ const DEFAULTS = {
   sidebar: "show",
   motion: "subtle",
   background: "ambient",
+  chat: "reading",
 };
 const KEYS = ["skin", "palette", "visitor_palettes", "accent", ...Object.keys(DEFAULTS).slice(2)];
 
 /** Presets, each shown only when the selected theme declares it. */
+const CHAT = {
+  key: "chat",
+  label: "Message style",
+  hint: "Reading lays answers out like an interview. Bubbles and Cards look like a chat app: Bubbles puts the visitor's messages on the right, Cards keeps everyone on the left with a name above each message.",
+  choices: [["reading", "Reading"], ["bubbles", "Bubbles"], ["cards", "Cards"]],
+};
 const LAYOUT = [
   {
     key: "density",
@@ -286,6 +293,12 @@ export async function renderAppearance(mount) {
     clear(
       optionsSlot,
       paletteCard(),
+      supports("chat")
+        ? el("section", { className: "card ap-card", attrs: { "aria-labelledby": "ap-chat-title" } }, [
+            el("h3", { className: "eyebrow", attrs: { id: "ap-chat-title" }, text: "Conversation" }),
+            segmented(CHAT),
+          ])
+        : null,
       layout.length
         ? el("section", { className: "card ap-card", attrs: { "aria-labelledby": "ap-layout-title" } }, [
             el("h3", { className: "eyebrow", attrs: { id: "ap-layout-title" }, text: "Layout" }),
@@ -342,7 +355,7 @@ export async function renderAppearance(mount) {
     const params = new URLSearchParams({ skin: values.skin });
     if (values.palette) params.set("palette", values.palette);
     if (values.accent && HEX.test(values.accent)) params.set("accent", values.accent);
-    for (const key of ["density", "width", "sidebar", "motion", "background"]) params.set(key, values[key]);
+    for (const key of ["density", "width", "sidebar", "motion", "background", "chat"]) params.set(key, values[key]);
     return `/?${params}`;
   }
 

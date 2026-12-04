@@ -225,6 +225,10 @@ textarea { min-height: 5rem; resize: vertical; line-height: 1.5; }
 }
 .theme-option:hover { background: var(--color-surface-raised); }
 .theme-option[aria-checked="true"] { color: var(--color-accent); font-weight: 600; }
+.theme-option[aria-checked="true"]::after {
+  content: ""; margin-left: auto; inline-size: 0.45rem; block-size: 0.8rem;
+  border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-0.1rem) rotate(45deg);
+}
 .theme-swatch {
   width: 0.875rem; height: 0.875rem; border-radius: 50%;
   border: 1px solid var(--color-border); flex: none;

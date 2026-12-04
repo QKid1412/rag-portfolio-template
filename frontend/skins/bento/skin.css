@@ -1,0 +1,863 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap");
+
+/* Bento: the portfolio as a grid of tiles, the chat the largest. Everything
+   is under .bn (plus the page background). The colour schemes in skin.json
+   swap the --bn-* variables through <html data-theme>; the first is on
+   :root. Only opacity and transform are animated; anything past a short
+   fade waits for :root[data-motion="standard"], and base.css stops it all
+   for reduced motion. */
+
+:root {
+  --bn-page: #08080b;
+  --bn-tile: #121217;
+  --bn-tile-hi: #18181f;
+  --bn-sunken: #1c1c24;
+  --bn-hover: rgb(255 255 255 / 0.05);
+  --bn-text: #ededf2;
+  --bn-muted: #a6a6b4;
+  --bn-line: #25252e;
+  --bn-edge: rgb(255 255 255 / 0.16);
+  --bn-edge-2: rgb(255 255 255 / 0.05);
+  --bn-accent: #b4a1ff;
+  --bn-on-accent: #160f2e;
+  --bn-accent-soft: #241d3d;
+  --bn-accent-2: #5eead4;
+  --bn-accent-3: #f0abfc;
+  --bn-ring: rgb(180 161 255 / 0.28);
+  --bn-glow-color: rgb(124 58 237 / 0.45);
+  --bn-live: #34d399;
+  --bn-num-1: #c4b5fd;
+  --bn-num-2: #5eead4;
+  --bn-cta-1: #4c1d95;
+  --bn-cta-2: #6d28d9;
+  --bn-cta-text: #ffffff;
+  --bn-spot: rgb(180 161 255 / 0.13);
+  --bn-orb-1: rgb(124 58 237 / 0.34);
+  --bn-orb-2: rgb(20 184 166 / 0.2);
+  --bn-orb-3: rgb(236 72 153 / 0.14);
+  --bn-noise: 0.07;
+  --bn-danger-text: #fecaca;
+  --bn-danger-bg: #351018;
+  --bn-danger-line: #7f1d1d;
+  --bn-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 12px 32px -16px rgb(0 0 0 / 0.7);
+  --bn-shadow-hi: 0 28px 60px -24px var(--bn-glow-color);
+  --bn-scheme: dark;
+  --bn-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --bn-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --bn-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+:root[data-theme="cloud"] {
+  --bn-page: #eef0f5;
+  --bn-tile: #ffffff;
+  --bn-tile-hi: #ffffff;
+  --bn-sunken: #f3f5f9;
+  --bn-hover: rgb(15 23 42 / 0.05);
+  --bn-text: #0f172a;
+  --bn-muted: #4a5568;
+  --bn-line: #e1e5ee;
+  --bn-edge: #ffffff;
+  --bn-edge-2: #d6dce8;
+  --bn-accent: #4f46e5;
+  --bn-on-accent: #ffffff;
+  --bn-accent-soft: #eceafd;
+  --bn-accent-2: #0ea5e9;
+  --bn-accent-3: #ec4899;
+  --bn-ring: rgb(79 70 229 / 0.2);
+  --bn-glow-color: rgb(79 70 229 / 0.3);
+  --bn-live: #059669;
+  --bn-num-1: #4338ca;
+  --bn-num-2: #0e7490;
+  --bn-cta-1: #4338ca;
+  --bn-cta-2: #7c3aed;
+  --bn-spot: rgb(79 70 229 / 0.07);
+  --bn-orb-1: rgb(99 102 241 / 0.22);
+  --bn-orb-2: rgb(56 189 248 / 0.2);
+  --bn-orb-3: rgb(244 114 182 / 0.14);
+  --bn-noise: 0.035;
+  --bn-danger-text: #991b1b;
+  --bn-danger-bg: #fef2f2;
+  --bn-danger-line: #fecaca;
+  --bn-shadow: 0 1px 2px rgb(15 23 42 / 0.04), 0 12px 32px -18px rgb(15 23 42 / 0.2);
+  --bn-scheme: light;
+}
+
+:root[data-theme="matcha"] {
+  --bn-page: #edf1e4;
+  --bn-tile: #fbfcf7;
+  --bn-tile-hi: #fdfefb;
+  --bn-sunken: #f0f4e8;
+  --bn-hover: rgb(26 36 20 / 0.05);
+  --bn-text: #1a2414;
+  --bn-muted: #4b5842;
+  --bn-line: #dce4cf;
+  --bn-edge: #ffffff;
+  --bn-edge-2: #cbd6ba;
+  --bn-accent: #3f6212;
+  --bn-on-accent: #ffffff;
+  --bn-accent-soft: #e3ecd2;
+  --bn-accent-2: #65a30d;
+  --bn-accent-3: #ca8a04;
+  --bn-ring: rgb(63 98 18 / 0.2);
+  --bn-glow-color: rgb(63 98 18 / 0.28);
+  --bn-live: #4d7c0f;
+  --bn-num-1: #3f6212;
+  --bn-num-2: #0f766e;
+  --bn-cta-1: #2f4a0e;
+  --bn-cta-2: #4d7c0f;
+  --bn-spot: rgb(63 98 18 / 0.07);
+  --bn-orb-1: rgb(132 204 22 / 0.2);
+  --bn-orb-2: rgb(20 184 166 / 0.14);
+  --bn-orb-3: rgb(250 204 21 / 0.14);
+  --bn-noise: 0.04;
+  --bn-danger-text: #991b1b;
+  --bn-danger-bg: #fdf2f0;
+  --bn-danger-line: #f3c7bf;
+  --bn-shadow: 0 1px 2px rgb(26 36 20 / 0.04), 0 12px 32px -18px rgb(26 36 20 / 0.2);
+  --bn-scheme: light;
+}
+
+:root[data-theme="sunset"] {
+  --bn-page: #fff3e6;
+  --bn-tile: #fffdfa;
+  --bn-tile-hi: #fffefc;
+  --bn-sunken: #fff2e4;
+  --bn-hover: rgb(42 23 8 / 0.05);
+  --bn-text: #2a1708;
+  --bn-muted: #6b4a33;
+  --bn-line: #f3dcc4;
+  --bn-edge: #ffffff;
+  --bn-edge-2: #ebc9a6;
+  --bn-accent: #c2410c;
+  --bn-on-accent: #ffffff;
+  --bn-accent-soft: #ffe4cc;
+  --bn-accent-2: #f59e0b;
+  --bn-accent-3: #e11d48;
+  --bn-ring: rgb(194 65 12 / 0.2);
+  --bn-glow-color: rgb(194 65 12 / 0.28);
+  --bn-live: #15803d;
+  --bn-num-1: #c2410c;
+  --bn-num-2: #be123c;
+  --bn-cta-1: #9a3412;
+  --bn-cta-2: #c2410c;
+  --bn-spot: rgb(194 65 12 / 0.07);
+  --bn-orb-1: rgb(251 146 60 / 0.26);
+  --bn-orb-2: rgb(244 63 94 / 0.14);
+  --bn-orb-3: rgb(250 204 21 / 0.16);
+  --bn-noise: 0.04;
+  --bn-danger-text: #991b1b;
+  --bn-danger-bg: #fff1ee;
+  --bn-danger-line: #fbc8bd;
+  --bn-shadow: 0 1px 2px rgb(42 23 8 / 0.04), 0 12px 32px -18px rgb(42 23 8 / 0.22);
+  --bn-scheme: light;
+}
+
+html, body { background: var(--bn-page); }
+body { color: var(--bn-text); font-family: var(--bn-body); }
+
+/* ---------------------------------------------------------------- page -- */
+
+.bn {
+  --bn-gap: 1rem;
+  --bn-pad: 1.25rem;
+  --bn-radius: 26px;
+  --bn-max: 84rem;
+  --bn-log-gap: 1.125rem;
+  position: relative;
+  isolation: isolate;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 0.75rem;
+  overflow-x: clip;
+  color-scheme: var(--bn-scheme);
+  color: var(--bn-text);
+  font-family: var(--bn-body);
+  font-size: 1rem;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+:root[data-density="compact"] .bn { --bn-gap: 0.625rem; --bn-pad: 1rem; --bn-radius: 20px; --bn-log-gap: 0.875rem; }
+:root[data-width="wide"] .bn { --bn-max: 112rem; }
+
+/* Resets carry no more weight than a single class, so the rules below win. */
+.bn :where(h1, h2, h3, p, ul, blockquote) { margin: 0; }
+.bn :where(ul) { padding: 0; list-style: none; }
+.bn :where(button, input) { font: inherit; color: inherit; }
+.bn :where(button) { cursor: pointer; }
+.bn a { color: var(--bn-accent); }
+.bn ::selection { background: var(--bn-accent); color: var(--bn-on-accent); }
+.bn :focus-visible { outline: 2px solid var(--bn-accent); outline-offset: 2px; }
+.bn .icon { width: 1.125em; height: 1.125em; flex: none; stroke-width: 2; }
+
+.bn-eyebrow {
+  font-family: var(--bn-body);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--bn-muted);
+}
+.bn-small { font-size: 0.8125rem; color: var(--bn-muted); }
+
+/* The ambient light behind the tiles: three soft glows and a little grain.
+   Off with Console → Appearance → Background: none. */
+.bn-ambient { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+.bn-orb {
+  position: absolute;
+  width: 64vmax;
+  height: 64vmax;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--bn-orb), transparent);
+}
+.bn-orb-1 { --bn-orb: var(--bn-orb-1); top: -26vmax; left: -18vmax; }
+.bn-orb-2 { --bn-orb: var(--bn-orb-2); right: -22vmax; bottom: -30vmax; }
+.bn-orb-3 { --bn-orb: var(--bn-orb-3); top: 18%; left: 38%; width: 40vmax; height: 40vmax; }
+.bn-ambient::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: var(--bn-noise);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+:root[data-background="none"] .bn-ambient { display: none; }
+
+/* ---------------------------------------------------------------- grid -- */
+
+.bn-grid {
+  position: relative;
+  z-index: 1;
+  max-width: var(--bn-max);
+  margin: 0 auto;
+  display: grid;
+  gap: var(--bn-gap);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 40rem) {
+  .bn { padding: var(--bn-gap); }
+  .bn-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bn-profile, .bn-chat, .bn-contact { grid-column: 1 / -1; }
+}
+
+/* A desktop window: the page fits it, and the chat scrolls in its tile. */
+@media (min-width: 64rem) and (min-height: 36rem) {
+  .bn { height: 100vh; height: 100dvh; padding: 1.5rem; overflow: clip; }
+  :root[data-density="compact"] .bn { padding: 1rem; }
+  .bn-grid {
+    height: 100%;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr);
+    grid-template-rows: minmax(0, 1fr) auto auto;
+  }
+  .bn[data-contact="off"] .bn-grid { grid-template-rows: minmax(0, 1fr) auto; }
+  .bn-profile { grid-column: 1 / 3; grid-row: 1; overflow: hidden auto; scrollbar-width: thin; }
+  .bn-figures { grid-column: 1; grid-row: 2; }
+  .bn-prompt { grid-column: 2; grid-row: 2; }
+  .bn-contact { grid-column: 1 / 3; grid-row: 3; }
+  .bn .bn-chat { grid-column: 3; grid-row: 1 / -1; height: auto; min-height: 0; }
+}
+@media (min-width: 90rem) and (min-height: 36rem) {
+  .bn-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2.2fr); }
+}
+
+/* --------------------------------------------------------------- tiles -- */
+
+.bn-tile {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  padding: var(--bn-pad);
+  border: 1px solid transparent;
+  border-radius: var(--bn-radius);
+  background:
+    linear-gradient(180deg, var(--bn-tile-hi), var(--bn-tile)) padding-box,
+    linear-gradient(155deg, var(--bn-edge), var(--bn-line) 32%, var(--bn-line) 68%, var(--bn-edge-2)) border-box;
+  box-shadow: var(--bn-shadow);
+  color: var(--bn-text);
+}
+.bn-tile[data-tilt] > :not(.bn-glow, .bn-prompt-sheen) { position: relative; }
+
+/* The pointer light (effects.js moves it; Standard motion only). */
+.bn-glow {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+}
+.bn-glow::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 24rem;
+  height: 24rem;
+  margin: -12rem 0 0 -12rem;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--bn-spot), transparent);
+  transform: translate(var(--bn-mx, 0px), var(--bn-my, 0px));
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+.bn-tile.is-lit .bn-glow::before { opacity: 1; }
+
+/* Lifted: a deeper, tinted shadow that fades in. */
+.bn-tile[data-tilt]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  box-shadow: var(--bn-shadow-hi);
+  opacity: 0;
+  transition: opacity 300ms ease;
+  pointer-events: none;
+}
+.bn-tile.is-lit::after { opacity: 1; }
+
+/* ------------------------------------------------------------- profile -- */
+
+.bn-profile { display: flex; flex-direction: column; gap: 1.25rem; }
+.bn-profile-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+.bn-site { text-align: right; overflow-wrap: anywhere; }
+.bn-profile-body { display: flex; flex-direction: column; gap: 0.625rem; margin-top: auto; }
+.bn-name {
+  font-family: var(--bn-display);
+  font-size: clamp(2.125rem, 1.4rem + 2.4vw, 3.5rem);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.bn-headline { font-size: 1.125rem; font-weight: 500; line-height: 1.4; text-wrap: balance; }
+.bn-bio { max-width: 62ch; color: var(--bn-muted); text-wrap: pretty; }
+.bn-profile-aside { display: flex; flex-direction: column; align-items: flex-end; gap: 0.25rem; min-width: 0; }
+.bn-profile-aside .kit-colors { justify-content: flex-end; }
+
+.bn-avatar {
+  display: grid;
+  flex: none;
+  overflow: hidden;
+  font-family: var(--bn-display);
+  font-weight: 700;
+}
+.bn-avatar > * { display: grid; place-items: center; width: 100%; height: 100%; border-radius: inherit; }
+.bn-avatar-img { object-fit: cover; }
+.bn-avatar-lg {
+  width: 4.75rem;
+  height: 4.75rem;
+  padding: 3px;
+  border-radius: 24px;
+  background: conic-gradient(from 210deg, var(--bn-accent), var(--bn-accent-2), var(--bn-accent-3), var(--bn-accent));
+  font-size: 2rem;
+}
+.bn-avatar-lg > * { border-radius: 21px; background: var(--bn-sunken); color: var(--bn-text); }
+.bn-avatar-sm { width: 2.5rem; height: 2.5rem; border-radius: 13px; font-size: 1.0625rem; }
+.bn-avatar-sm > * { background: var(--bn-accent-soft); color: var(--bn-text); }
+
+/* The visitor's colour schemes, when the owner allows it. */
+.bn .kit-colors { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0; padding: 0; border: 0; }
+.bn .kit-color {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.bn .kit-color-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.bn .kit-swatch {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: 0 0 0 2px var(--bn-tile), 0 0 0 3px var(--bn-line);
+}
+.bn .kit-color-input:checked + .kit-swatch { box-shadow: 0 0 0 2px var(--bn-tile), 0 0 0 4px var(--bn-text); }
+.bn .kit-color-input:focus-visible + .kit-swatch { outline: 2px solid var(--bn-accent); outline-offset: 5px; }
+
+/* ------------------------------------------------------------- figures -- */
+
+.bn-figures { display: flex; flex-direction: column; gap: 0.75rem; }
+.bn-figure { display: flex; flex-direction: column; gap: 0.25rem; }
+.bn-figure-num {
+  font-family: var(--bn-display);
+  font-size: clamp(3rem, 2.4rem + 2vw, 4.25rem);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.045em;
+  color: var(--bn-num-1);
+  background: linear-gradient(120deg, var(--bn-num-1), var(--bn-num-2));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.bn-figure-label { font-size: 0.875rem; color: var(--bn-muted); }
+.bn-topics { display: flex; flex-wrap: wrap; gap: 0.375rem; margin-top: auto; }
+
+.bn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 40px;
+  padding: 0.35rem 0.85rem;
+  border: 1px solid var(--bn-line);
+  border-radius: 999px;
+  background: var(--bn-tile);
+  color: var(--bn-text);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+  text-decoration: none;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bn .bn-chip { color: var(--bn-text); }
+.bn-chip:hover { border-color: var(--bn-accent); }
+.bn-chip-link[target="_blank"]::after { content: "\2197"; color: var(--bn-muted); }
+
+/* ------------------------------------------------------- the ask tile -- */
+
+.bn-prompt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+  min-height: 11rem;
+  text-align: left;
+  color: var(--bn-cta-text);
+  background:
+    linear-gradient(140deg, var(--bn-cta-1), var(--bn-cta-2)) padding-box,
+    linear-gradient(155deg, rgb(255 255 255 / 0.35), rgb(255 255 255 / 0.06) 45%, rgb(0 0 0 / 0.1)) border-box;
+  --bn-spot: rgb(255 255 255 / 0.2);
+}
+.bn-prompt-sheen {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(120% 90% at 0% 0%, rgb(255 255 255 / 0.14), transparent 55%);
+  pointer-events: none;
+}
+.bn .bn-prompt-eyebrow { color: var(--bn-cta-text); }
+.bn-prompt-line {
+  font-family: var(--bn-display);
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+.bn-prompt-go {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin-top: auto;
+  align-self: flex-end;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.16);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.25);
+}
+.bn-prompt-go .icon { transform: rotate(45deg); }
+.bn-prompt:focus-visible { outline-offset: 3px; }
+
+/* ------------------------------------------------------------- contact -- */
+
+.bn-contact { display: flex; flex-direction: column; gap: 0.75rem; }
+.bn-contact-line { font-family: var(--bn-display); font-size: 1.25rem; font-weight: 600; line-height: 1.3; }
+.bn-contacts { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+/* ---------------------------------------------------------------- chat -- */
+
+.bn-chat {
+  display: flex;
+  flex-direction: column;
+  height: min(80vh, 46rem);
+  height: min(80dvh, 46rem);
+  min-height: 26rem;
+  padding: 0;
+}
+/* The tile wakes up while the question box has focus. */
+.bn-chat::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border-radius: inherit;
+  box-shadow: 0 0 0 1px var(--bn-ring), 0 30px 70px -30px var(--bn-glow-color);
+  opacity: 0;
+  transition: opacity 300ms ease;
+  pointer-events: none;
+}
+.bn-chat:focus-within::after { opacity: 1; }
+
+.bn-chat-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.875rem var(--bn-pad);
+  border-bottom: 1px solid var(--bn-line);
+}
+.bn-chat-avatar-wrap { position: relative; flex: none; }
+.bn-presence {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  background: var(--bn-live);
+  box-shadow: 0 0 0 2.5px var(--bn-tile);
+}
+.bn-chat-id { flex: 1 1 8rem; min-width: 0; }
+.bn-chat-title {
+  font-family: var(--bn-display);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.bn-chat-sub { font-size: 0.8125rem; color: var(--bn-muted); }
+.bn-chat-tools { display: flex; flex-wrap: wrap; gap: 0.375rem; margin-left: auto; }
+.bn-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 40px;
+  padding: 0 0.8rem;
+  border: 1px solid var(--bn-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--bn-text);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+.bn-ghost:hover { background: var(--bn-hover); border-color: var(--bn-edge-2); }
+.bn-count {
+  min-width: 1.4rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  background: var(--bn-accent-soft);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.bn-log {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: var(--bn-log-gap);
+  padding: 1.25rem var(--bn-pad);
+  scrollbar-width: thin;
+  scrollbar-color: var(--bn-line) transparent;
+}
+.bn .bn-log:focus-visible { outline-offset: -3px; border-radius: 4px; }
+.bn-earlier-slot:empty { display: none; }
+.bn-earlier { display: flex; flex-direction: column; gap: var(--bn-log-gap); }
+.bn-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--bn-muted);
+}
+.bn-divider::before, .bn-divider::after { content: ""; flex: 1; height: 1px; background: var(--bn-line); }
+.bn .bn-divider:focus-visible { outline-offset: 4px; }
+
+/* The welcome, on every visit. */
+.bn-welcome { display: flex; flex-direction: column; gap: 0.625rem; }
+.bn-welcome-title {
+  font-family: var(--bn-display);
+  font-size: clamp(1.375rem, 1.1rem + 1vw, 1.875rem);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+.bn-welcome-intro { color: var(--bn-muted); text-wrap: pretty; }
+.bn-starters { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.375rem; }
+.bn-starter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0.5rem 0.95rem;
+  border: 1px solid var(--bn-line);
+  border-radius: 14px;
+  background: var(--bn-sunken);
+  color: var(--bn-text);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+  text-align: left;
+}
+.bn-starter .icon { color: var(--bn-accent); }
+.bn-starter:hover { border-color: var(--bn-accent); }
+
+/* Messages. Reading (the default): each question a line of display type,
+   each answer prose. The speaker's name is kept for screen readers. */
+.bn-msg { position: relative; min-width: 0; max-width: 100%; }
+.bn-who {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.bn-text { white-space: pre-line; overflow-wrap: break-word; text-wrap: pretty; }
+.bn-msg-user {
+  padding-top: var(--bn-log-gap);
+  border-top: 1px solid var(--bn-line);
+}
+.bn-msg-user .bn-text {
+  font-family: var(--bn-display);
+  font-size: 1.1875rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+.bn-msg-assistant .bn-text { font-size: 1rem; line-height: 1.7; }
+
+/* Bubbles: the visitor on the right. */
+:root[data-chat="bubbles"] .bn-msg {
+  max-width: min(86%, 38rem);
+  padding: 0.7rem 1rem;
+  border-radius: 20px;
+}
+:root[data-chat="bubbles"] .bn-msg-user {
+  align-self: flex-end;
+  border: 0;
+  border-bottom-right-radius: 6px;
+  background: var(--bn-accent);
+  color: var(--bn-on-accent);
+}
+:root[data-chat="bubbles"] .bn-msg-user .bn-text {
+  font-family: var(--bn-body);
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: 0;
+}
+:root[data-chat="bubbles"] .bn-msg-user ::selection { background: var(--bn-on-accent); color: var(--bn-accent); }
+:root[data-chat="bubbles"] .bn-msg-assistant {
+  align-self: flex-start;
+  border: 1px solid var(--bn-line);
+  border-bottom-left-radius: 6px;
+  background: var(--bn-sunken);
+}
+:root[data-chat="bubbles"] .bn-msg-assistant .bn-text { line-height: 1.6; }
+
+/* Cards: every message a card, labelled with who said it. */
+:root[data-chat="cards"] .bn-msg {
+  padding: 0.875rem 1rem 1rem;
+  border: 1px solid var(--bn-line);
+  border-radius: 16px;
+  background: var(--bn-sunken);
+}
+:root[data-chat="cards"] .bn-msg-user { border-color: transparent; background: var(--bn-accent-soft); }
+:root[data-chat="cards"] .bn-msg-user .bn-text { font-family: var(--bn-body); font-size: 1rem; font-weight: 500; line-height: 1.5; letter-spacing: 0; }
+:root[data-chat="cards"] .bn-who {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
+  margin-bottom: 0.3rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--bn-muted);
+}
+:root[data-chat="cards"] .bn-msg-user .bn-who { color: var(--bn-text); }
+
+/* What an answer offers: the owner's links, then its sources. */
+.bn-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+.bn-sources { margin-top: 0.75rem; padding-top: 0.625rem; border-top: 1px dashed var(--bn-line); }
+.bn-sources-label { margin-bottom: 0.125rem; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--bn-muted); }
+.bn-source-list { display: flex; flex-direction: column; gap: 0.125rem; }
+.bn-source {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.45rem;
+  max-width: calc(100% + 1.2rem);
+  min-height: 40px;
+  margin-left: -0.6rem;
+  padding: 0.3rem 0.6rem;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--bn-accent);
+  font-size: 0.875rem;
+  text-align: left;
+}
+.bn-source:hover, .bn-source[aria-expanded="true"] { background: var(--bn-hover); }
+.bn-source-name { overflow-wrap: anywhere; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.bn-source-meta { font-size: 0.75rem; color: var(--bn-muted); }
+.bn-excerpt {
+  margin: 0.25rem 0 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 2px solid var(--bn-accent);
+  border-radius: 0 10px 10px 0;
+  background: var(--bn-hover);
+  font-size: 0.875rem;
+  line-height: 1.6;
+  white-space: pre-line;
+  overflow-wrap: break-word;
+}
+
+/* Notices: the empty portfolio, an invitation, an error. */
+.bn-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--bn-line);
+  border-radius: 14px;
+  background: var(--bn-sunken);
+  color: var(--bn-muted);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.bn-note .icon { margin-top: 0.15rem; }
+.bn-note-ok { border-color: transparent; background: var(--bn-accent-soft); color: var(--bn-text); }
+.bn-note-ok .icon { color: var(--bn-accent); }
+.bn-note-error { border-color: var(--bn-danger-line); background: var(--bn-danger-bg); color: var(--bn-danger-text); }
+
+/* Waiting for an answer. */
+.bn-pending .bn-text { display: inline-flex; align-items: center; gap: 0.625rem; color: var(--bn-muted); font-size: 0.9375rem; }
+.bn-dots { display: inline-flex; gap: 0.25rem; }
+.bn-dots span {
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: var(--bn-accent);
+  animation: bn-blink 1.2s ease-in-out infinite;
+}
+.bn-dots span:nth-child(2) { animation-delay: 0.15s; }
+.bn-dots span:nth-child(3) { animation-delay: 0.3s; }
+
+/* The question box. */
+.bn-composer { padding: 0.75rem var(--bn-pad) var(--bn-pad); border-top: 1px solid var(--bn-line); }
+.bn-form {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.3rem 0.3rem 1rem;
+  border: 1px solid var(--bn-line);
+  border-radius: 999px;
+  background: var(--bn-sunken);
+}
+.bn-form:focus-within { border-color: var(--bn-accent); box-shadow: 0 0 0 3px var(--bn-ring); }
+.bn-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--bn-text);
+  font-size: 16px;
+}
+.bn .bn-input:focus-visible { outline: none; }
+.bn-input::placeholder { color: var(--bn-muted); opacity: 1; }
+.bn-input:disabled { cursor: not-allowed; }
+.bn-send {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--bn-accent);
+  color: var(--bn-on-accent);
+}
+.bn-send .icon { width: 1.25rem; height: 1.25rem; stroke-width: 2.25; }
+.bn-send:disabled { opacity: 0.55; cursor: progress; }
+.bn-privacy { margin-top: 0.5rem; padding: 0 0.5rem; font-size: 0.8125rem; line-height: 1.45; color: var(--bn-muted); }
+
+/* -------------------------------------------------------------- motion -- */
+
+/* Subtle (the default): tiles and messages fade in, in a short stagger. */
+.bn-tile {
+  animation: bn-fade 280ms ease-out backwards;
+  animation-delay: calc(var(--bn-i, 0) * 45ms);
+}
+.bn-msg, .bn-note, .bn-welcome, .bn-earlier { animation: bn-fade 200ms ease-out backwards; }
+@keyframes bn-fade { from { opacity: 0; } }
+@keyframes bn-blink { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+
+/* Standard: the tiles rise into place, lean toward the pointer, and lift. */
+:root[data-motion="standard"] .bn-tile {
+  animation: bn-rise 680ms var(--bn-ease) backwards;
+  animation-delay: calc(var(--bn-i, 0) * 80ms);
+}
+:root[data-motion="standard"] .bn-msg,
+:root[data-motion="standard"] .bn-note,
+:root[data-motion="standard"] .bn-welcome { animation: bn-rise-sm 320ms var(--bn-ease) backwards; }
+:root[data-motion="standard"] .bn-ambient { animation: bn-fade 1.2s ease-out backwards; }
+:root[data-motion="standard"] .bn-dots span { animation-name: bn-hop; }
+:root[data-motion="standard"] .bn-tile[data-tilt] {
+  transform: perspective(1100px) rotateX(var(--bn-rx, 0deg)) rotateY(var(--bn-ry, 0deg)) translateY(var(--bn-lift, 0px));
+  transition: transform 520ms var(--bn-ease);
+}
+:root[data-motion="standard"] .bn-tile[data-tilt].is-lit { --bn-lift: -3px; transition-duration: 160ms; }
+:root[data-motion="standard"] .bn-prompt-go { transition: transform 240ms var(--bn-ease); }
+:root[data-motion="standard"] .bn-prompt:hover .bn-prompt-go { transform: translate(2px, -2px) scale(1.06); }
+:root[data-motion="standard"] .bn-starter,
+:root[data-motion="standard"] .bn-chip,
+:root[data-motion="standard"] .bn-send { transition: transform 160ms var(--bn-ease); }
+:root[data-motion="standard"] .bn-starter:hover,
+:root[data-motion="standard"] .bn-chip:hover { transform: translateY(-1px); }
+:root[data-motion="standard"] .bn-send:not(:disabled):hover { transform: scale(1.06); }
+:root[data-motion="standard"] .bn-send:not(:disabled):active { transform: scale(0.94); }
+@keyframes bn-rise { from { opacity: 0; transform: translateY(18px) scale(0.985); } }
+@keyframes bn-rise-sm { from { opacity: 0; transform: translateY(8px); } }
+@keyframes bn-hop { 0%, 100% { opacity: 0.35; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-3px); } }
+
+/* ------------------------------------------------------------- phones -- */
+
+@media (max-width: 39.99rem) {
+  .bn { --bn-pad: 1.125rem; --bn-radius: 22px; }
+  .bn-name { font-size: clamp(1.875rem, 1.2rem + 3.5vw, 2.5rem); }
+  .bn-prompt { min-height: 9rem; }
+  .bn-msg-user .bn-text { font-size: 1.0625rem; }
+  :root[data-chat="bubbles"] .bn-msg { max-width: 92%; }
+}
+
+/* A short desktop window (a laptop): tighter tiles, so the profile fits. */
+@media (min-width: 64rem) and (min-height: 36rem) and (max-height: 56rem) {
+  .bn-profile { gap: 0.875rem; }
+  .bn-avatar-lg { width: 3.75rem; height: 3.75rem; border-radius: 20px; font-size: 1.625rem; }
+  .bn-avatar-lg > * { border-radius: 17px; }
+  .bn-name { font-size: clamp(2rem, 1rem + 3.2vh, 3rem); }
+  .bn-profile-body { gap: 0.5rem; }
+  .bn-prompt { min-height: 0; }
+  .bn-prompt-line { font-size: 1.25rem; }
+  .bn-figure-num { font-size: clamp(2.75rem, 1.5rem + 3.5vh, 3.75rem); }
+  .bn-contact { flex-flow: row wrap; align-items: center; column-gap: 1rem; row-gap: 0.5rem; }
+  .bn-contact .bn-eyebrow { flex-basis: 100%; }
+  .bn-contact-line { font-size: 1.125rem; }
+  .bn-contact .bn-small { flex-basis: 100%; }
+}
+
+/* Windows high contrast: keep the gradient numeral readable. */
+@media (forced-colors: active) {
+  .bn-figure-num { background: none; -webkit-text-fill-color: currentColor; }
+  .bn-ambient { display: none; }
+}

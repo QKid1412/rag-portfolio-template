@@ -315,6 +315,9 @@ APPEARANCE_CHOICES: dict[str, tuple[str, ...]] = {
     "sidebar": ("show", "hide"),
     "motion": ("subtle", "standard", "off"),
     "background": ("ambient", "none"),
+    # How messages look: "reading" is question-and-answer prose; "bubbles"
+    # and "cards" look like a chat.
+    "chat": ("reading", "bubbles", "cards"),
 }
 
 
@@ -331,6 +334,7 @@ class Appearance(BaseModel):
     sidebar: str = "show"
     motion: str = "subtle"
     background: str = "ambient"
+    chat: str = "reading"
 
     @model_validator(mode="before")
     @classmethod

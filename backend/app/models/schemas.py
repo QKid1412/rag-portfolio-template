@@ -173,6 +173,7 @@ class AppearanceUpdate(BaseModel):
     sidebar: Literal["show", "hide"] = "show"
     motion: Literal["subtle", "standard", "off"] = "subtle"
     background: Literal["ambient", "none"] = "ambient"
+    chat: Literal["reading", "bubbles", "cards"] = "reading"
 
 
 class AppearanceResponse(AppearanceUpdate):

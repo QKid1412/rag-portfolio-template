@@ -1,0 +1,10 @@
+{
+  "name": "Arcade",
+  "description": "A retro arcade cabinet: a CRT screen, a HUD of this visit's questions and sources, and an RPG dialogue box. Tiers are stages; optional ones are quests.",
+  "options": ["density", "width", "background"],
+  "colors": [
+    {"id": "night", "name": "Night", "swatch": "#ffcd75", "background": "#1a1c2c", "text": "#f4f4f4"},
+    {"id": "neon", "name": "Neon", "swatch": "#ff4d8d", "background": "#0d0221", "text": "#f0f0ff"},
+    {"id": "handheld", "name": "Handheld", "swatch": "#2f5a2f", "background": "#c8d6a0", "text": "#0f2a0f"}
+  ]
+}

@@ -182,6 +182,7 @@ export function mount(root, app) {
           ...(app.showSources ? [["cite <n>", "show the passage behind source n"]] : []),
           ["contact", "ways to reach me"],
           ...(app.colors.canChange ? [["color [name]", "list or change the colours"]] : []),
+          ...(app.earlier.length ? [["history", "show your earlier conversation"]] : []),
           ["clear", "clear the screen"],
           ["reset", "forget this conversation (keeps what you opened)"],
         ];
@@ -332,6 +333,14 @@ export function mount(root, app) {
         }
         colors.choose(arg);
         line([text(`Colours: ${arg}.`, "sh-ok")]);
+      },
+    },
+    history: {
+      about: "show your earlier conversation",
+      run() {
+        const earlier = app.earlier;
+        if (!earlier.length) return line([text("No earlier conversation.", "sh-dim")]);
+        replay(app.revealEarlier());
       },
     },
     clear: {
@@ -633,7 +642,7 @@ export function mount(root, app) {
   }
 
   function replay(history) {
-    line([text("── restored session ── type ", "sh-dim"), command("reset"), text(" to start over", "sh-dim")]);
+    line([text("── earlier conversation ── type ", "sh-dim"), command("reset"), text(" to forget it", "sh-dim")]);
     for (const message of history) {
       if (message.role === "user") echo(message.content);
       else if (message.role === "assistant") {
@@ -641,6 +650,7 @@ export function mount(root, app) {
       }
       else line([text(message.content, "sh-ok")]);
     }
+    line([text("── end of earlier conversation ──", "sh-dim")]);
     blank();
   }
 
@@ -655,7 +665,15 @@ export function mount(root, app) {
   renderFooter();
   app.on("state", renderStatus);
   welcome();
-  if (app.history.length) replay(app.history);
+  // Each visit starts clean; the earlier conversation is one command away.
+  const earlierAsked = app.earlier.filter((message) => message.role === "user").length;
+  if (earlierAsked) {
+    line([
+      text(`You asked ${earlierAsked === 1 ? "1 question" : `${earlierAsked} questions`} last time. Type `, "sh-dim"),
+      command("history"),
+      text(" to see them.", "sh-dim"),
+    ]);
+  }
   showInvitation(app.invitation);
   focusInput();
 

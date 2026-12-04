@@ -139,7 +139,8 @@ export function createThemePicker({ colors = null, onChoose = null } = {}) {
     syncChecked();
     menu.hidden = false;
     button.setAttribute("aria-expanded", "true");
-    options[0]?.focus();
+    // Start on the scheme in use, so the focus ring never looks like the choice.
+    (options.find((option) => option.getAttribute("aria-checked") === "true") ?? options[0])?.focus();
     document.addEventListener("click", onOutsideClick, true);
     document.addEventListener("keydown", onKeydown);
   }

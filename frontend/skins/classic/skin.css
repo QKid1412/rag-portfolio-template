@@ -60,12 +60,14 @@
   color: var(--color-primary);
   text-wrap: balance;
 }
-.app .thread-inner > .message-user:not(:first-child) {
+.app .thread-inner > .message-user:not(:first-child),
+.app .earlier > .message-user:not(:first-child) {
   margin-top: var(--space-md);
   padding-top: var(--space-xl);
   border-top: 1px solid var(--color-border);
 }
-.app .thread-inner > .resumed + .message-user { margin-top: 0; padding-top: 0; border-top: 0; }
+.app .thread-inner > .resumed + .message-user,
+.app .earlier > .resumed + .message-user { margin-top: 0; padding-top: 0; border-top: 0; }
 
 .app .message-assistant > .bubble {
   padding: 0;
@@ -208,4 +210,117 @@
   .app .message-assistant > .bubble { padding: 0; font-size: 1rem; }
   .app .thread-inner > .message-user:not(:first-child) { padding-top: var(--space-lg); }
   .app .composer-hint { padding-right: 0; }
+}
+
+/* ------------------------------------------------ earlier conversation -- */
+
+.app .earlier-notice {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: var(--space-xs) var(--space-md);
+  padding: 0.5rem 0.75rem;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius);
+  color: var(--color-muted);
+}
+.app .earlier-label { font-size: 0.875rem; }
+.app .earlier-actions { display: inline-flex; gap: var(--space-xs); }
+.app .earlier { display: flex; flex-direction: column; gap: var(--space-lg); }
+
+/* ---------------------------------------------------- message styles ---- */
+/* The owner picks one in Console → Appearance (data-chat). "reading", the
+   default, is the interview layout above; these two look like a chat. */
+
+/* Bubbles: a messaging app. The visitor on the right, the portfolio on the
+   left, turn by turn; anything that is neither (a note, an unlocked level,
+   a challenge) sits in the middle so it never breaks the left-right rhythm. */
+:root[data-chat="bubbles"] .app .thread-inner > .message-user:not(:first-child),
+:root[data-chat="bubbles"] .app .earlier > .message-user:not(:first-child),
+:root[data-chat="cards"] .app .thread-inner > .message-user:not(:first-child),
+:root[data-chat="cards"] .app .earlier > .message-user:not(:first-child) {
+  margin-top: 0; padding-top: 0; border-top: 0;
+}
+:root[data-chat="bubbles"] .app .thread-inner,
+:root[data-chat="bubbles"] .app .earlier { gap: var(--space-sm); }
+:root[data-chat="bubbles"] .app .message-user { align-items: flex-end; }
+:root[data-chat="bubbles"] .app .message-user .bubble {
+  max-width: min(75%, 32rem);
+  padding: 0.55rem 0.9rem;
+  border: 0;
+  border-radius: 1.15rem 1.15rem 0.3rem 1.15rem;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-family: var(--font-body);
+  font-size: 1rem;
+  font-weight: 450;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+:root[data-chat="bubbles"] .app .message-assistant { align-items: flex-start; gap: 0.35rem; }
+:root[data-chat="bubbles"] .app .message-assistant > .bubble {
+  max-width: min(80%, 38rem);
+  padding: 0.6rem 0.95rem;
+  border: 1px solid var(--color-border);
+  border-radius: 1.15rem 1.15rem 1.15rem 0.3rem;
+  background: var(--color-surface-raised);
+  font-size: 1rem;
+  line-height: 1.55;
+}
+/* Links and sources stay with the answer: same column, smaller, no rule. */
+:root[data-chat="bubbles"] .app .message-assistant > :not(.bubble) {
+  max-width: min(80%, 38rem);
+  padding-inline: 0.5rem;
+}
+:root[data-chat="bubbles"] .app .message-assistant .sources {
+  margin-top: 0; padding-top: 0; border-top: 0;
+}
+/* A new turn starts a little further down than the reply to it. */
+:root[data-chat="bubbles"] .app .message-assistant + .message-user { margin-top: var(--space-sm); }
+:root[data-chat="bubbles"] .app .message:not(.message-user):not(.message-assistant) {
+  align-self: center;
+  align-items: center;
+  width: min(100%, 34rem);
+  margin-block: var(--space-xs);
+}
+:root[data-chat="bubbles"] .app .message-system:not(.message-error) .bubble {
+  padding: 0.3rem 0.8rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-surface-raised);
+  font-size: 0.8125rem;
+}
+
+/* Cards: everyone on the left, a name above each message. */
+:root[data-chat="cards"] .app .message-user,
+:root[data-chat="cards"] .app .message-assistant { align-items: stretch; gap: 0.35rem; }
+:root[data-chat="cards"] .app .message-user::before,
+:root[data-chat="cards"] .app .message-assistant::before {
+  content: attr(data-speaker);
+  font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.01em;
+  color: var(--color-muted);
+}
+:root[data-chat="cards"] .app .message-assistant[data-speaker=""]::before { content: none; }
+:root[data-chat="cards"] .app .message-user .bubble,
+:root[data-chat="cards"] .app .message-assistant > .bubble {
+  max-width: none;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  font-family: var(--font-body);
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.6;
+  color: var(--color-text);
+}
+:root[data-chat="cards"] .app .message-user .bubble {
+  background: var(--color-accent-soft);
+  border-color: color-mix(in srgb, var(--color-accent) 35%, var(--color-border));
+}
+:root[data-chat="cards"] .app .message-assistant > .bubble { background: var(--color-surface); }
+:root[data-chat="cards"] .app .thread-inner { gap: var(--space-md); }
+
+@media (max-width: 640px) {
+  :root[data-chat="bubbles"] .app .message-user .bubble { max-width: 80%; }
+  :root[data-chat="bubbles"] .app .message-assistant > .bubble,
+  :root[data-chat="bubbles"] .app .message-assistant > :not(.bubble) { max-width: 85%; }
+  :root[data-chat="cards"] .app .message-assistant > .bubble { padding: 0.7rem 0.9rem; }
 }

@@ -25,7 +25,7 @@ SKIN_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 HEX = re.compile(r"^#[0-9a-fA-F]{3,8}$")
 MAX_COLORS = 12
 # Appearance options a skin may declare (motion applies to every skin).
-SKIN_OPTIONS = ("density", "width", "sidebar", "background", "accent")
+SKIN_OPTIONS = ("density", "width", "sidebar", "background", "accent", "chat")
 
 log = logging.getLogger("uvicorn.error")
 

@@ -80,7 +80,16 @@ export function mount(root, app) {
     say("error", `Couldn't load the portfolio: ${app.loadError?.message}`);
     return;
   }
-  for (const message of app.history) say(message.role, message.content);
+  // A page opens empty; an earlier visit's conversation is one click away.
+  if (app.earlier.length) {
+    const show = el("button", { type: "button", text: "Show the earlier conversation" });
+    show.addEventListener("click", () => {
+      show.replaceWith(
+        ...app.revealEarlier().map((m) => el("p", { className: `plain-${m.role}`, text: m.content }))
+      );
+    });
+    log.append(show);
+  }
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -140,7 +149,8 @@ behaviour; a skin only draws. Do not call `/api/v1` yourself, and do not edit
 | `app.level(id)` | One tier, or `null` |
 | `app.nextChallenge(levelId)` | First unanswered question of a **closed** optional tier, or `null` |
 | `app.invitation` | After `load()`: the outcome of an invitation link the page was opened with, `{ok: true, label, opened_names}` or `{ok: false, message}`; `null` when there was none. Show it once |
-| `app.history` | Stored conversation: `[{role: "user" \| "assistant" \| "system", content, sources?, actions?}]` |
+| `app.history` | The whole stored conversation: `[{role: "user" \| "assistant" \| "system", content, sources?, actions?}]` |
+| `app.earlier` | The part of it from earlier visits. A page opens empty: offer to show these, don't replay them unasked |
 | `app.colors` | The skin's colour schemes: `{list: [{id, name, swatch, background, text}], current, default, canChange, choose(id)}` |
 
 A **tier** ("level"): `{id, name, subtitle, description, access, unlocked,
@@ -164,6 +174,7 @@ A **challenge**: `{id, prompt, type, options[], has_hint, solved}` where
 | `await app.attempt(levelId, challengeId, answer)` | `{correct, feedback, newly_unlocked_names[]}`. Send `"yes"`/`"no"` for `yes_no` and the option `id` for `multiple_choice` |
 | `await app.hint(levelId, challengeId)` | `{hint}`. Only offer it when `challenge.has_hint` |
 | `await app.redeem(code)` | `{label, opened_names[]}` after using an invitation code. Throws an `Error` fit to show; unknown, expired and revoked codes read the same |
+| `app.revealEarlier()` | Returns `app.earlier` to draw, and lets follow-up questions refer back to it. Until it is called, each visit starts a fresh conversation |
 | `app.clearHistory()` | Forget the conversation; open tiers and invitations are kept |
 | `app.colors.choose(id)` | Switch to another of the skin's colour schemes now and remember it for this visitor. Only when `app.colors.canChange` |
 | `app.on("state", fn)` | `fn(state)` after every change (a solved question, an unlock). Returns an unsubscribe function |
@@ -196,13 +207,19 @@ Import them from `/static/js/core/kit.js`:
 
 A skin is finished when all of these hold.
 
+A **showcase skin** — one built mainly for its look — may leave out the
+tiers: it then answers from what the visitor can already open (the public
+portfolio), and skips the challenge, invitation and colour items below. Say
+so in its `skin.json` description. Access is decided on the server either
+way, so leaving them out never exposes anything.
+
 **Function**
 - [ ] The question input has `id="ask"` (the page's skip link targets it) and a label.
 - [ ] Handles `app.state === null` by showing `app.loadError.message`.
-- [ ] Shows the welcome (`app.copy("welcome_message")`, `branding.intro`,
-      `branding.suggested_questions` as clickable questions) on a first
-      visit, and replays `app.history` on a return visit, with a way to
-      start over (`app.clearHistory()`).
+- [ ] Opens with the welcome (`app.copy("welcome_message")`, `branding.intro`,
+      `branding.suggested_questions` as clickable questions), also on a
+      return visit. When `app.earlier` has messages, offers to show them
+      (`app.revealEarlier()`) and to start over (`app.clearHistory()`).
 - [ ] Says so when `app.isEmpty`.
 - [ ] Shows `app.privacyNote` near the input.
 - [ ] Renders `actions` as links and `sources` when present.
@@ -251,6 +268,7 @@ them on `<html>` before the skin loads:
 | `data-background` | `ambient`, `none` | skins that declare `background` |
 | `data-motion` | `subtle`, `standard`, `off` | every skin |
 | `data-accent` | a hex colour or empty | skins that declare `accent` |
+| `data-chat` | `reading`, `bubbles`, `cards` | skins that declare `chat`: question-and-answer prose, chat bubbles (visitor on the right), or name-labelled cards |
 
 List the ones your skin supports in `skin.json` as `"options": ["density",
 "width"]`; the console shows only those. Style them with selectors such as
@@ -305,7 +323,7 @@ and visitors see no colour control.
 Classic's schemes are the five palettes in
 [`tokens.css`](frontend/css/tokens.css) (editorial, minimal, midnight,
 playful, terminal). `branding.accent`, when set, overrides the accent in
-Classic and Shell (`applyAccent()` from `kit.js`); other skins may ignore it.
+Classic and Shell (`applyAccent()` from `kit.js`); Interview tints its rules and marks with it; other skins may ignore it.
 
 ## Test it
 
@@ -324,7 +342,10 @@ Classic and Shell (`applyAccent()` from `kit.js`); other skins may ignore it.
 
 Reference skins: [`classic`](frontend/skins/classic/skin.js) (full featured)
 and [`shell`](frontend/skins/shell/skin.js) (one file, a different interaction
-model).
+model). [`arcade`](frontend/skins/arcade/skin.js) is a full-featured skin with
+a lot of motion; [`interview`](frontend/skins/interview/skin.js) and
+[`bento`](frontend/skins/bento/skin.js) are showcase skins (public documents
+only).
 
 ## Design references
 

@@ -26,8 +26,11 @@ What this template does, what it can't do yet, and what could come next.
   locally. Without a key, a local processor quotes the documents (needs the
   self-contained build or `requirements-local.txt`). The non-OpenAI providers
   have been tested with fake clients only.
-- **Themes that change the whole interface.** Classic (an editorial reading
-  layout beside a contents rail) and Shell (a terminal). A theme is a folder under
+- **Themes that change the whole interface.** Classic (an editorial layout
+  beside a contents rail, with interview, bubble or card messages), Shell (a
+  terminal), Arcade (a retro game screen), Interview (a magazine spread) and
+  Bento (a dashboard of tiles). Returning visitors start with an empty
+  conversation and can show the earlier one. A theme is a folder under
   `frontend/skins/`; [skins-guide.md](skins-guide.md) lets anyone, or an AI
   agent, add one. Only the owner chooses the theme, in Console → Appearance,
   with a live preview; each theme has its own palettes and presets, and the
@@ -37,7 +40,7 @@ What this template does, what it can't do yet, and what could come next.
 - **Sources on or off.** Off, the server stops sending citations at all.
 - **Cost and abuse controls:** per-visitor rate limits, a site-wide daily cap
   on paid AI calls, and console settings that can't take the site offline.
-- **Tests:** 526 (`pytest backend/tests`), plus a RAG evaluation (61/66 on
+- **Tests:** 528 (`pytest backend/tests`), plus a RAG evaluation (61/66 on
   the fictional corpus; recall@5 1.0).
 
 ## Known limitations

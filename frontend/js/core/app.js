@@ -57,7 +57,8 @@ export class PortfolioApp {
     this.loadError = null;
     this.conversation = new Conversation();
     this._listeners = new Map();
-    this._asked = this.conversation.messages.filter((m) => m.role === "user").length;
+    this._asked = 0;
+    this._resets = 0;
     this._nudgedFor = null;
     /**
      * The outcome of an invitation link this page was opened with:
@@ -218,11 +219,30 @@ export class PortfolioApp {
 
   /**
    * The stored conversation, oldest first: `{role, content, sources?,
-   * actions?, state?}` with role "user" | "assistant" | "system". Replay it
-   * on load so a returning visitor picks up where they left off.
+   * actions?, state?}` with role "user" | "assistant" | "system".
    */
   get history() {
-    const messages = this.conversation.messages;
+    return this._visible(this.conversation.messages);
+  }
+
+  /**
+   * An earlier visit's conversation. A page opens empty; offer a way to
+   * show these (`revealEarlier()`), but don't replay them unasked.
+   */
+  get earlier() {
+    return this._visible(this.conversation.earlier);
+  }
+
+  /**
+   * Show the earlier conversation: returns it, and from now on follow-up
+   * questions may refer back to it. Until then a new visit starts fresh.
+   */
+  revealEarlier() {
+    this.conversation.earlierShown = true;
+    return this.earlier;
+  }
+
+  _visible(messages) {
     if (this.showSources) return messages;
     // Citations were turned off since these were stored: don't show them.
     return messages.map(({ sources, ...rest }) => rest);
@@ -232,6 +252,7 @@ export class PortfolioApp {
   clearHistory() {
     this.conversation.clear();
     this._asked = 0;
+    this._resets += 1;
   }
 
   /**
@@ -250,6 +271,7 @@ export class PortfolioApp {
     if (!text) throw new ApiError("Type a question first.", 400);
 
     this.conversation.add("user", text);
+    const resets = this._resets;
     let result;
     try {
       // History travels with the question so "why did you use it?" resolves.
@@ -270,12 +292,15 @@ export class PortfolioApp {
 
     const sources = this.showSources ? result.sources ?? [] : [];
     const actions = result.actions ?? [];
-    this.conversation.add("assistant", result.answer, {
-      sources,
-      actions,
-      state: result.state,
-    });
-    this._asked += 1;
+    // Cleared while waiting: the question is gone, so don't store its answer.
+    if (this._resets === resets) {
+      this.conversation.add("assistant", result.answer, {
+        sources,
+        actions,
+        state: result.state,
+      });
+      this._asked += 1;
+    }
 
     const offer = this._offer(result);
     const nudge = this._nudge(offer?.level.id);

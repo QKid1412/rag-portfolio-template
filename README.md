@@ -301,12 +301,21 @@ when the visitor clicks "Need a hint?", so they aren't sitting in the DOM.
 ### Themes and colours
 
 A **theme** (a *skin* in the code) is a whole interface, not a colour change.
-Two ship:
+Five ship:
 
 | Theme | What it is |
 | --- | --- |
-| **Classic** | An editorial reading layout: each question as a heading, each answer as prose with footnoted sources, beside a rail of levels |
-| **Shell** | A terminal: type questions and commands (`help`, `ls`, `explore`, `invite <code>`, `cite 1`, `color`); questions run at the prompt |
+| **Classic** | An editorial layout beside a rail of levels. Messages read as an interview (each question a heading, each answer prose with footnoted sources), as chat bubbles (visitor right, portfolio left), or as labelled cards: the owner's **Message style** setting |
+| **Shell** | A terminal: type questions and commands (`help`, `ls`, `explore`, `invite <code>`, `cite 1`, `history`, `color`); questions run at the prompt |
+| **Arcade** | A retro arcade cabinet: a CRT screen, a score bar of this visit's questions and sources, answers that type into a dialogue box, and tiers as a stage map |
+| **Interview** | A magazine interview: a cover, an editor's letter, big serif questions, answers set in columns with a pull quote. A showcase theme: public documents only, no levels, challenges or invitation codes |
+| **Bento** | A profile dashboard of tiles: the owner, a document count, contacts, and the conversation as the big tile, in reading, bubble or card style. A showcase theme: public documents only, no levels, challenges or invitation codes |
+
+**Returning visitors start with an empty conversation.** Each theme keeps the
+earlier one and offers to show it (Classic's "Show it", Shell's `history`,
+Arcade's "Continue?", Interview's "From the archive", Bento's "Earlier chat"), or to start over.
+Questions from an earlier visit only become context for follow-ups once the
+visitor shows them.
 
 Each is a folder under [`frontend/skins/`](frontend/skins/) over one shared
 controller ([`core/app.js`](frontend/js/core/app.js)); adding a folder adds a
@@ -316,7 +325,8 @@ so an AI agent can build one.
 **Only the owner chooses the theme**, in **Console → Appearance**: the theme,
 its colour palette (Classic has editorial, minimal, midnight, playful,
 terminal), an optional accent, and a few presets (density, content width,
-Classic's level sidebar, and motion: Off, Subtle or Standard). A live preview
+Classic's level sidebar, the message style in Classic and Bento, and motion:
+Off, Subtle or Standard). Each theme shows only the presets it supports. A live preview
 shows the unsaved choices; visitors see nothing until **Save and publish**.
 The owner also decides whether visitors may switch to another of the theme's
 palettes; that is all a visitor can change. While signed in, the owner can
@@ -385,7 +395,10 @@ frontend/
 ├── js/admin/            overview · documents · levels · branding · appearance · footer · ai · settings
 └── skins/
     ├── classic/         skin.js · rail · thread · challenges · sheet · footer
-    └── shell/           a terminal
+    ├── shell/           a terminal
+    ├── arcade/          a retro game screen
+    ├── interview/       a magazine interview
+    └── bento/           a dashboard of tiles
 
 content/                 documents indexed at every start (optional)
 ```

@@ -1103,6 +1103,7 @@ def put_appearance(
                 sidebar=payload.sidebar,
                 motion=payload.motion,
                 background=payload.background,
+                chat=payload.chat,
             ),
         }
     )
