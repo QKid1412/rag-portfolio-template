@@ -295,8 +295,9 @@ old visitor tokens keep their credit. The previous file is kept once as
 Deterministic types never reach a model: cheaper, instant, and more reliable
 than asking a model whether `7` equals 7.
 
-`expected` and `explanation` **never leave the server**. Hints are fetched only
-when the visitor clicks "Need a hint?", so they aren't sitting in the DOM.
+`expected` **never leaves the server**, and `explanation` is sent only after a
+right answer (it usually restates the answer). Hints are fetched only when the
+visitor clicks "Need a hint?", so they aren't sitting in the DOM.
 
 ### Themes and colours
 

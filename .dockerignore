@@ -12,3 +12,4 @@ venv/
 **/__pycache__/
 backend/data/
 backend/tests/
+frontend/tests/

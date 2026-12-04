@@ -717,6 +717,80 @@ def test_local_provider_grades_by_word_overlap_without_embeddings():
                                     "marine biology").correct is False
 
 
+EXPLAINED = "The mix is deliberate: business shapes what gets built."
+
+
+@pytest.mark.parametrize(
+    "challenge, right, wrong",
+    [
+        (Challenge(id="y", type="yes_no", prompt="?", expected="yes", explanation=EXPLAINED), "yes", "no"),
+        (Challenge(id="n", type="number", prompt="?", expected="4", explanation=EXPLAINED), "4", "9"),
+        (
+            Challenge(
+                id="m", type="multiple_choice", prompt="?", expected="b", explanation=EXPLAINED,
+                options=[QuestionOption(id="a", text="Art"), QuestionOption(id="b", text="Business")],
+            ),
+            "b",
+            "a",
+        ),
+        (Challenge(id="s", type="short_text", prompt="?", expected="business", explanation=EXPLAINED), "business", "zzz"),
+    ],
+)
+def test_the_explanation_is_shown_only_after_a_right_answer(challenge, right, wrong):
+    """An explanation usually gives the answer away, so a wrong guess never sees it."""
+    provider = FakeProvider(verdict=False)
+    assert EXPLAINED in grade_answer(challenge, right, provider).feedback
+    refused = grade_answer(challenge, wrong, provider)
+    assert refused.correct is False
+    assert EXPLAINED not in refused.feedback
+
+
+@pytest.mark.parametrize("verdict", [True, False])
+def test_a_model_graded_answer_gets_the_explanation_only_when_right(verdict):
+    challenge = Challenge(id="f", type="free_text", prompt="?", expected="x", explanation=EXPLAINED)
+    result = grade_answer(challenge, "some attempt", FakeProvider(verdict=verdict))
+    assert (EXPLAINED in result.feedback) is verdict
+
+
+def test_local_provider_quotes_whole_sentences_from_hard_wrapped_text():
+    """Markdown wrapped at 80 columns must not end a quote at a line wrap."""
+    from app.llm.base import Passage
+
+    text = (
+        "Prefer the boring solution until the boring solution actually hurts. Most\n"
+        "complexity is added in anticipation of problems that never arrive, and it is\n"
+        "much harder to remove a bad abstraction than to add a good one later.\n\n"
+        "Read the existing code before writing new code. The fastest way to make a\n"
+        "codebase worse is to solve a problem it had already solved somewhere else.\n"
+    )
+    answer = LocalProvider(embed_fn=None).generate_answer(
+        "What is their philosophy on boring solutions?",
+        [Passage(text=text, document_id="d", filename="f.md")],
+    )
+    assert "and it is much harder to remove a bad abstraction" in answer.text
+    assert "\nmuch harder" not in answer.text  # the wrap is joined, not shown
+    assert "later.\n\nRead the existing code" in answer.text  # paragraphs stay apart
+
+
+def test_local_provider_keeps_list_items_on_their_own_lines():
+    from app.llm.base import Passage
+
+    text = (
+        "## Developer Intern\n\n"
+        "- Contributed to full-stack web development tasks\n"
+        "- Worked independently and as part of a delivery\n"
+        "  team on internal tools\n"
+        "- Learned to read an unfamiliar codebase quickly\n"
+    )
+    answer = LocalProvider(embed_fn=None).generate_answer(
+        "What did they do as a developer intern?",
+        [Passage(text=text, document_id="d", filename="f.md")],
+    )
+    assert "• Worked independently and as part of a delivery team on internal tools\n" in answer.text
+    assert "• Contributed to full-stack web development tasks\n• Worked" in answer.text
+    assert "Developer Intern" not in answer.text  # headings aren't quoted
+
+
 def test_local_provider_reports_no_evidence_rather_than_inventing_wording():
     """With nothing retrieved, the provider reports "unknown" and says nothing.
 

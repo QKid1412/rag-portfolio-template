@@ -590,7 +590,7 @@ export async function renderLevels(mount) {
       field(
         "Explanation (optional)",
         explanationInput,
-        "Added to the feedback after they answer."
+        "Added to the feedback after a right answer."
       ),
     ]);
   }

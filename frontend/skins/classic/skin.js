@@ -193,6 +193,7 @@ export function mount(root, app) {
           ...handlers,
           copy: app.branding,
           lockedName: reply.offer.lockedName,
+          next: (levelId) => app.nextChallenge(levelId),
         });
         if (node) thread.addChallenge(node);
       }

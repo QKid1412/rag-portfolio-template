@@ -303,7 +303,8 @@ export class PortfolioApp {
     }
 
     const offer = this._offer(result);
-    const nudge = this._nudge(offer?.level.id);
+    // One invitation at a time: an offered question is enough for this reply.
+    const nudge = offer ? null : this._nudge();
     return { answer: result.answer, sources, actions, state: result.state, offer, nudge };
   }
 
@@ -316,11 +317,9 @@ export class PortfolioApp {
   }
 
   /** Suggest an optional area once, after a few questions. Never a nag. */
-  _nudge(skipLevelId) {
+  _nudge() {
     if (!this.state?.levels_enabled || this._asked < NUDGE_AFTER || this._nudgedFor) return null;
-    const level = this.exploreTiers.find(
-      (item) => !item.unlocked && item.challenges?.length && item.id !== skipLevelId
-    );
+    const level = this.exploreTiers.find((item) => !item.unlocked && item.challenges?.length);
     if (!level) return null;
     this._nudgedFor = level.id;
     return level;

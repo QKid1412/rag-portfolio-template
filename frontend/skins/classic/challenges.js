@@ -84,7 +84,7 @@ export function renderLevelPanel(level, { onAttempt, onHint, copy = {} }) {
  *
  * @returns {HTMLElement|null} null when the tier has nothing left to ask.
  */
-export function renderInlineChallenge(level, { onAttempt, onHint, copy = {}, lockedName = "" }) {
+export function renderInlineChallenge(level, { onAttempt, onHint, copy = {}, lockedName = "", next = null }) {
   const challenge = (level.challenges || []).find((item) => !item.solved);
   if (!challenge) return null;
   const remaining = Math.max(
@@ -92,7 +92,23 @@ export function renderInlineChallenge(level, { onAttempt, onHint, copy = {}, loc
     (level.required_count || 1) - level.challenges.filter((c) => c.solved).length
   );
 
-  return el("div", { className: "inline-challenge" }, [
+  // "Here's the first": after a right answer that doesn't open the tier yet,
+  // the next question follows here, so the visitor never has to go looking.
+  const chain = async (lv, ch, answer) => {
+    const result = await onAttempt(lv, ch, answer);
+    const following = result.correct && !result.newly_unlocked_names?.length && next ? next(lv.id) : null;
+    if (following) {
+      setTimeout(() => {
+        if (!box.isConnected) return;
+        const card = renderChallengeCard(lv, following, { onAttempt: chain, onHint });
+        box.append(card);
+        card.scrollIntoView({ block: "nearest" });
+      }, 900);
+    }
+    return result;
+  };
+
+  const box = el("div", { className: "inline-challenge" }, [
     el("p", { className: "eyebrow" }, [
       icon("unlock", { size: "sm" }),
       ` ${copy.challenge_prompt || "Curious for more?"}`,
@@ -104,8 +120,9 @@ export function renderInlineChallenge(level, { onAttempt, onHint, copy = {}, loc
           ? `“${lockedName || level.name}” is optional. Answer ${remaining} questions to open it; here's the first.`
           : `“${lockedName || level.name}” is optional. Answer this to open it.`,
     }),
-    renderChallengeCard(level, challenge, { onAttempt, onHint }),
+    renderChallengeCard(level, challenge, { onAttempt: chain, onHint }),
   ]);
+  return box;
 }
 
 function renderLockedState(level, copy = {}) {

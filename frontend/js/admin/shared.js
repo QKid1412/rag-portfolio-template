@@ -87,6 +87,20 @@ export function handleAuthError(error) {
   return false;
 }
 
+/**
+ * Mark a section as having unsaved edits from the first change until the
+ * returned `saved()` is called. The console asks before leaving a section
+ * marked this way. File pickers are left out: they upload straight away.
+ */
+export function trackUnsaved(mount) {
+  const mark = (event) => {
+    if (event.target?.type !== "file") mount.dataset.unsaved = "true";
+  };
+  mount.addEventListener("input", mark);
+  mount.addEventListener("change", mark);
+  return () => delete mount.dataset.unsaved;
+}
+
 /** Wrap an async handler so failures surface as a toast, not a silent no-op. */
 export function guarded(fn) {
   return async (...args) => {

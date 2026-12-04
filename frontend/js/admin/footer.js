@@ -16,6 +16,7 @@ import {
   select,
   textInput,
   toast,
+  trackUnsaved,
 } from "./shared.js";
 
 const SUGGESTIONS = ["Email", "LinkedIn", "GitHub", "Website", "X", "Mastodon"];
@@ -64,7 +65,7 @@ export async function renderFooterSection(mount) {
       enabled: true,
       order: footer.contacts.length + 1,
     });
-    draw();
+    changed();
   }
 
   function move(index, delta) {
@@ -74,6 +75,12 @@ export async function renderFooterSection(mount) {
       footer.contacts[target],
       footer.contacts[index],
     ];
+    changed();
+  }
+
+  /** A list edit made with a button: unsaved, like typing in a field. */
+  function changed() {
+    mount.dataset.unsaved = "true";
     draw();
   }
 
@@ -203,7 +210,7 @@ export async function renderFooterSection(mount) {
             on: {
               click: () => {
                 footer.contacts.splice(index, 1);
-                draw();
+                changed();
               },
             },
           },
@@ -213,6 +220,7 @@ export async function renderFooterSection(mount) {
     ]);
   }
 
+  const saved = trackUnsaved(mount);
   const save = guarded(async () => {
     const payloadToSave = {
       show: showToggle.checked,
@@ -228,6 +236,7 @@ export async function renderFooterSection(mount) {
       })),
     };
     await api.saveFooter(payloadToSave);
+    saved();
     toast("Footer saved");
   });
 

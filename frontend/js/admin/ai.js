@@ -11,7 +11,7 @@
 import { api } from "../core/api.js";
 import { clear, el } from "../core/dom.js";
 import { icon } from "../core/icons.js";
-import { field, guarded, panelHead, select, toast } from "./shared.js";
+import { field, guarded, panelHead, select, toast, trackUnsaved } from "./shared.js";
 
 const MODES = [
   { value: "auto", label: "Automatic — the first provider with a key" },
@@ -312,6 +312,7 @@ export async function renderAI(mount) {
     return changes;
   }
 
+  const saved = trackUnsaved(mount);
   const save = guarded(async () => {
     config = await api.saveAiConfig({
       provider: providerSelect.value,
@@ -321,6 +322,7 @@ export async function renderAI(mount) {
       ...changedModels(),
     });
     keyInput.value = "";
+    saved();
     buildInputs();
     toast("AI settings saved");
     draw();

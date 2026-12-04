@@ -181,9 +181,19 @@ Rules for the corpus (`backend/tests/rag_eval/`):
 
 ```bash
 .venv/bin/python -m pytest backend/tests -q     # Windows: .venv\Scripts\python.exe
-for f in frontend/js/boot.js frontend/js/core/*.js frontend/skins/*/*.js; do node --check "$f"; done
+node --test --import ./frontend/tests/setup.mjs "frontend/tests/*.test.mjs"
+for f in frontend/js/*.js frontend/js/*/*.js frontend/skins/*/*.js; do node --check "$f"; done
 python scripts/verify.py --base-url http://127.0.0.1:8000 --admin-key KEY
 ```
+
+`frontend/tests/` holds the browser code's logic tests, run by Node's own
+test runner (Node 20+, no packages): the stored conversation and what it
+sends as context, the late-answer guard, invitation links, link safety, colour
+choice, Interview's text layout, and the console's unsaved-changes guard.
+`setup.mjs` stands in for `document`, `window` and `localStorage`, and maps
+`/static/` imports to `frontend/`. `pytest` runs them too
+(`test_frontend_unit.py`), and skips them where Node isn't installed. Keep
+DOM-heavy rendering out of them; check that in a browser.
 
 `verify.py` walks a visitor journey against a running server and asserts the
 access-control invariant at each step.

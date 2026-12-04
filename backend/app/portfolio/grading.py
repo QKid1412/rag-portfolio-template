@@ -37,9 +37,14 @@ def _normalize(text: str) -> str:
 
 
 def _finish(correct: bool, challenge: Challenge, confidence: float | None = None) -> Verdict:
-    """Attach the owner's explanation, which is only revealed after answering."""
+    """Attach the owner's explanation, which is revealed only for a right answer.
+
+    An explanation usually restates the answer ("business shapes what gets
+    built, computer science how well"), so showing it after a wrong guess
+    would hand the answer to anyone who typed nonsense first.
+    """
     feedback = RIGHT_FEEDBACK if correct else WRONG_FEEDBACK
-    if challenge.explanation:
+    if correct and challenge.explanation:
         feedback = f"{feedback} {challenge.explanation}".strip()
     return Verdict(correct=correct, feedback=feedback, confidence=confidence)
 
@@ -138,7 +143,7 @@ def _grade_free_text(challenge: Challenge, answer: str, provider: LLMProvider) -
 def _semantic(challenge: Challenge, answer: str, provider: LLMProvider) -> Verdict:
     """Hand an open answer to the configured provider."""
     verdict = provider.evaluate_answer(challenge.prompt, challenge.expected, answer)
-    if challenge.explanation:
+    if verdict.correct and challenge.explanation:
         verdict.feedback = f"{verdict.feedback} {challenge.explanation}".strip()
     return verdict
 

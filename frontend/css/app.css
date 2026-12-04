@@ -254,6 +254,7 @@ textarea { min-height: 5rem; resize: vertical; line-height: 1.5; }
   height: 100%;
   overflow-y: auto;
   overscroll-behavior: contain;
+  position: relative; /* keeps hidden inputs and labels inside the scroll box */
 }
 
 .rail-header { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-sm); }
@@ -330,6 +331,9 @@ textarea { min-height: 5rem; resize: vertical; line-height: 1.5; }
   padding: var(--space-xl) var(--space-lg);
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* Visually hidden inputs and labels are absolutely positioned. Without a
+     positioned scroll box they escape it and stretch the whole page. */
+  position: relative;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -533,6 +537,7 @@ textarea { min-height: 5rem; resize: vertical; line-height: 1.5; }
 /* Choice inputs (yes/no and multiple choice) */
 .choice-list { display: flex; flex-direction: column; gap: var(--space-xs); }
 .choice {
+  position: relative;
   display: flex; align-items: center; gap: var(--space-sm);
   padding: 0.6rem 0.75rem;
   min-height: 44px;

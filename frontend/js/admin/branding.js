@@ -10,7 +10,7 @@
 import { api } from "../core/api.js";
 import { clear, el } from "../core/dom.js";
 import { icon } from "../core/icons.js";
-import { field, guarded, panelHead, textArea, textInput, toast } from "./shared.js";
+import { field, guarded, panelHead, textArea, textInput, toast, trackUnsaved } from "./shared.js";
 
 export async function renderBranding(mount) {
   const payload = await api.branding();
@@ -100,6 +100,7 @@ export async function renderBranding(mount) {
 
   /* -------------------------------------------------------------- save -- */
 
+  const saved = trackUnsaved(mount);
   const save = guarded(async () => {
     await api.saveOwner({
       name: ownerNameInput.value.trim(),
@@ -124,6 +125,7 @@ export async function renderBranding(mount) {
       heading_font: branding.heading_font,
       body_font: branding.body_font,
     });
+    saved();
     toast("Profile saved");
     return result;
   });

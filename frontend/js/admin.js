@@ -64,6 +64,8 @@ async function show(sectionId, { focus = false } = {}) {
     button.tabIndex = id === section.id ? 0 : -1;
   }
 
+  // A new section starts at its top, not at the last one's scroll offset.
+  if (section.id !== shownId) qs("#panel").scrollTop = 0;
   shownId = section.id;
   // Each view renders into its own element, so a slow view the owner has
   // already left finishes into a detached node instead of over this one.

@@ -66,7 +66,28 @@ def _readable(text: str) -> str:
     return "\n".join(out).strip()
 
 
-_SENTENCE_RE = re.compile(r"(?<=[.!?])\s+|\n+")
+_SENTENCE_RE = re.compile(r"(?<=[.!?])\s+")
+# A line that starts its own block: a heading, a bullet, or a numbered item.
+_BLOCK_START = re.compile(r"(#|[-*•]\s|\d+[.)]\s)")
+
+
+def _unwrap(text: str) -> str:
+    """Join lines that were only wrapped for width back into their paragraph.
+
+    Markdown is often hard-wrapped at ~80 columns. Left as is, every wrap
+    reads as a sentence break (so a quote stops at "…and it is") and shows
+    as a stray line break in the answer. Headings, list items and blank
+    lines still start a new line.
+    """
+    out: list[str] = []
+    for line in text.splitlines():
+        current = line.strip()
+        previous = out[-1].strip() if out else ""
+        if current and previous and not previous.startswith("#") and not _BLOCK_START.match(current):
+            out[-1] = f"{out[-1].rstrip()} {current}"
+        else:
+            out.append(line)
+    return "\n".join(out)
 
 
 def _best_excerpt(text: str, question: str, limit: int) -> str:
@@ -74,41 +95,48 @@ def _best_excerpt(text: str, question: str, limit: int) -> str:
 
     Scores each sentence by overlap with the question and returns a window
     around the best one. Still verbatim — this only chooses *where* to quote.
+    Sentences from different lines stay on different lines, so a list keeps
+    its items apart.
     """
-    # Markdown headings are structure, not prose. Left in, they end up
-    # mid-quote once sentences are rejoined ("…## Profile This example…").
-    sentences = [
-        s.strip()
-        for s in _SENTENCE_RE.split(text)
-        if s.strip() and not s.strip().startswith("#")
-    ]
-    if len(sentences) <= 2:
+    # (sentence, line number). Markdown headings are structure, not prose.
+    # Left in, they end up mid-quote ("…## Profile This example…").
+    sentences: list[tuple[str, int]] = []
+    for number, line in enumerate(_unwrap(text).splitlines()):
+        line = line.strip()
+        if line and not line.startswith("#"):
+            sentences += [(s.strip(), number) for s in _SENTENCE_RE.split(line) if s.strip()]
+    if not sentences:  # nothing but headings: quote them rather than nothing
         return text[:limit]
 
     wanted = _tokens(question)
-    if not wanted:
-        return text[:limit]
+    scores = [len(wanted & _tokens(s)) for s, _ in sentences]
+    if len(sentences) <= 2 or not any(scores):
+        # Nothing stands out: quote from the top, as much as fits.
+        start, stop = 0, len(sentences)
+    else:
+        best = max(range(len(sentences)), key=lambda i: scores[i])
+        # One sentence of lead-in so the quote doesn't open mid-thought, and
+        # two of follow-through. Wider than that stops being a quote and
+        # starts being the chunk again.
+        start, stop = max(0, best - 1), best + 3
 
-    scores = [len(wanted & _tokens(s)) for s in sentences]
-    if not any(scores):
-        return text[:limit]
-
-    best = max(range(len(sentences)), key=lambda i: scores[i])
-    # One sentence of lead-in so the quote doesn't open mid-thought, and two
-    # of follow-through. Wider than that stops being a quote and starts being
-    # the chunk again.
-    start = max(0, best - 1)
-
-    window: list[str] = []
-    length = 0
-    for sentence in sentences[start : best + 3]:
-        if length + len(sentence) > limit and window:
+    excerpt = ""
+    previous_line = None
+    for sentence, line in sentences[start:stop]:
+        if previous_line is None:
+            joiner = ""
+        elif line == previous_line:
+            joiner = " "
+        else:  # next list item on the next line; a new paragraph after a gap
+            joiner = "\n" if line == previous_line + 1 else "\n\n"
+        if excerpt and len(excerpt) + len(joiner) + len(sentence) > limit:
             break
-        window.append(sentence)
-        length += len(sentence) + 1
+        excerpt += joiner + sentence
+        previous_line = line
 
-    excerpt = " ".join(window)
-    return f"…{excerpt}" if start > 0 else excerpt
+    # "…" only when the quote starts partway through a paragraph.
+    mid_paragraph = start > 0 and sentences[start - 1][1] == sentences[start][1]
+    return f"…{excerpt}" if mid_paragraph else excerpt
 
 
 def _cosine(a: list[float], b: list[float]) -> float:
