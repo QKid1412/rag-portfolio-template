@@ -1,0 +1,19 @@
+fastapi==0.162.5
+starlette==1.7.0
+uvicorn[standard]==0.54.0
+python-multipart==0.0.32
+pydantic-settings==2.7.1
+chromadb==0.6.3
+# Also used for Gemini and any OpenAI-compatible API (a different base URL).
+openai==1.59.7
+# Anthropic (Claude); unused unless ANTHROPIC_API_KEY is set. Imported only
+# when that provider is built.
+anthropic==2.16.0
+pypdf==7.4.2
+python-docx==1.1.2
+slowapi==0.1.10
+# Optional database storage (Neon Postgres); unused unless DATABASE_URL is set.
+psycopg[binary]==3.2.3
+psycopg-pool==3.2.4
+# Optional file storage (Cloudflare R2); unused unless the R2_* settings are set.
+boto3==1.35.99

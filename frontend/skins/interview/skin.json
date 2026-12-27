@@ -1,0 +1,10 @@
+{
+  "name": "Interview",
+  "description": "A showcase theme: the conversation typeset as a magazine Q&A feature, with a cover, drop caps and pull quotes. It answers from the public portfolio and leaves out levels, challenges and invitation codes.",
+  "options": ["density", "width", "background", "accent"],
+  "colors": [
+    {"id": "newsprint", "name": "Newsprint", "swatch": "#a8261c", "background": "#fde8d7", "text": "#33150f"},
+    {"id": "riso", "name": "Riso", "swatch": "#2440a8", "background": "#e4ecff", "text": "#14225c"},
+    {"id": "noir", "name": "Claret", "swatch": "#ffc15e", "background": "#3a1024", "text": "#fde9dc"}
+  ]
+}

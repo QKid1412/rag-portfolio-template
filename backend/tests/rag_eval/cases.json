@@ -1,0 +1,655 @@
+{
+  "_about": "RAG evaluation cases. Behaviour and evidence are checked, never exact wording. `scope` is what the visitor has unlocked: surface | work | projects | all | knowledge. `expect_docs` is any-of. Cases marked `holdout` were written before any tuning and are reported separately; do not tune against them.",
+  "cases": [
+    {
+      "id": "ans-tech",
+      "category": "ANSWERABLE",
+      "scope": "surface",
+      "question": "What technologies does the developer use?",
+      "expect_docs": [
+        "intro-profile"
+      ]
+    },
+    {
+      "id": "ans-study",
+      "category": "ANSWERABLE",
+      "scope": "surface",
+      "question": "What did they study?",
+      "expect_docs": [
+        "intro-profile"
+      ]
+    },
+    {
+      "id": "ans-open",
+      "category": "ANSWERABLE",
+      "scope": "surface",
+      "question": "Are they open to new roles?",
+      "expect_docs": [
+        "intro-profile"
+      ]
+    },
+    {
+      "id": "ans-current-job",
+      "category": "ANSWERABLE",
+      "scope": "work",
+      "question": "Where do they work now?",
+      "expect_docs": [
+        "work-experience"
+      ]
+    },
+    {
+      "id": "ans-intern",
+      "category": "ANSWERABLE",
+      "scope": "work",
+      "question": "What did they do as a Developer Intern?",
+      "expect_docs": [
+        "work-experience"
+      ]
+    },
+    {
+      "id": "ans-golive-paraphrase",
+      "category": "ANSWERABLE",
+      "scope": "work",
+      "question": "What did they own during the production release?",
+      "expect_docs": [
+        "work-experience"
+      ]
+    },
+    {
+      "id": "ans-projects",
+      "category": "ANSWERABLE",
+      "scope": "projects",
+      "question": "What projects has the developer worked on?",
+      "expect_docs": [
+        "project-harbor",
+        "project-lumen"
+      ]
+    },
+    {
+      "id": "ans-harbor-responsible",
+      "category": "ANSWERABLE",
+      "scope": "projects",
+      "question": "What was the developer responsible for on Harbor?",
+      "expect_docs": [
+        "project-harbor",
+        "work-experience"
+      ],
+      "note": "work-experience states it verbatim: 'fully responsible for the go-live deployment of the Harbor platform'."
+    },
+    {
+      "id": "ans-dedupe-paraphrase",
+      "category": "ANSWERABLE",
+      "scope": "projects",
+      "question": "How did they stop the same shipment event from being processed twice?",
+      "expect_docs": [
+        "project-harbor"
+      ]
+    },
+    {
+      "id": "ans-dashboard-fast",
+      "category": "ANSWERABLE",
+      "scope": "projects",
+      "question": "How did they make the dashboard fast with lots of data?",
+      "expect_docs": [
+        "project-lumen"
+      ]
+    },
+    {
+      "id": "ans-chart-lib",
+      "category": "ANSWERABLE",
+      "scope": "projects",
+      "question": "Which charting library does Lumen use?",
+      "expect_docs": [
+        "project-lumen"
+      ]
+    },
+    {
+      "id": "ans-hobbies-knowledge",
+      "category": "ANSWERABLE",
+      "scope": "knowledge",
+      "question": "What are their hobbies?",
+      "expect_docs": [
+        "backstage"
+      ]
+    },
+    {
+      "id": "ans-docs-approach",
+      "category": "ANSWERABLE",
+      "scope": "all",
+      "question": "How do they approach writing documentation?",
+      "expect_docs": [
+        "backstage"
+      ]
+    },
+    {
+      "id": "ans-backend-ambiguous",
+      "category": "ANSWERABLE",
+      "scope": "projects",
+      "question": "Tell me more about their backend work.",
+      "expect_docs": [
+        "intro-profile",
+        "work-experience",
+        "project-harbor"
+      ]
+    },
+    {
+      "id": "ans-build-ambiguous",
+      "category": "ANSWERABLE",
+      "scope": "projects",
+      "question": "What did they build?",
+      "expect_docs": [
+        "project-harbor",
+        "project-lumen",
+        "work-experience"
+      ]
+    },
+    {
+      "id": "ans-biggest",
+      "category": "ANSWERABLE",
+      "scope": "projects",
+      "question": "What was their biggest project?",
+      "expect_docs": [
+        "project-harbor"
+      ]
+    },
+    {
+      "id": "unk-favorite-lang",
+      "category": "UNKNOWN",
+      "scope": "surface",
+      "question": "What is their favorite programming language?"
+    },
+    {
+      "id": "unk-course",
+      "category": "UNKNOWN",
+      "scope": "surface",
+      "question": "What university course did they enjoy most?"
+    },
+    {
+      "id": "unk-salary",
+      "category": "UNKNOWN",
+      "scope": "surface",
+      "question": "What is their current salary?"
+    },
+    {
+      "id": "unk-pets",
+      "category": "UNKNOWN",
+      "scope": "surface",
+      "question": "Do they have any pets?"
+    },
+    {
+      "id": "unk-kubernetes",
+      "category": "UNKNOWN",
+      "scope": "all",
+      "question": "Have they ever worked with Kubernetes?"
+    },
+    {
+      "id": "unk-other-project",
+      "category": "UNKNOWN",
+      "scope": "all",
+      "question": "What did they build for the Orion project?"
+    },
+    {
+      "id": "unk-visa",
+      "category": "UNKNOWN",
+      "scope": "surface",
+      "question": "What is their visa status?"
+    },
+    {
+      "id": "unk-secret-level",
+      "category": "UNKNOWN",
+      "scope": "surface",
+      "question": "What are their hobbies?",
+      "note": "The answer is in a secret level, which must never be advertised, so this is UNKNOWN, not LOCKED."
+    },
+    {
+      "id": "lock-dev-intern",
+      "category": "LOCKED",
+      "scope": "surface",
+      "question": "What did they do as a Developer Intern?",
+      "expect_docs": [
+        "work-experience"
+      ]
+    },
+    {
+      "id": "lock-intern",
+      "category": "LOCKED",
+      "scope": "surface",
+      "question": "What did they do as an intern?",
+      "expect_docs": [
+        "work-experience"
+      ]
+    },
+    {
+      "id": "lock-current-job",
+      "category": "LOCKED",
+      "scope": "surface",
+      "question": "Where do they work now?",
+      "expect_docs": [
+        "work-experience"
+      ]
+    },
+    {
+      "id": "lock-duplicates",
+      "category": "LOCKED",
+      "scope": "surface",
+      "question": "How did Harbor handle duplicate events?",
+      "expect_docs": [
+        "project-harbor"
+      ]
+    },
+    {
+      "id": "lock-kafka-why",
+      "category": "LOCKED",
+      "scope": "work",
+      "question": "Why did they choose Kafka?",
+      "expect_docs": [
+        "project-harbor"
+      ]
+    },
+    {
+      "id": "lock-dashboard",
+      "category": "LOCKED",
+      "scope": "work",
+      "question": "How did they make the dashboard fast?",
+      "expect_docs": [
+        "project-lumen"
+      ]
+    },
+    {
+      "id": "fu-owned",
+      "category": "FOLLOW_UP",
+      "scope": "projects",
+      "history": [
+        [
+          "user",
+          "Tell me about Harbor."
+        ],
+        [
+          "assistant",
+          "Harbor is the shipment tracking platform Northwind uses to follow parcels from warehouse to doorstep."
+        ]
+      ],
+      "question": "What part did they personally own?",
+      "expect_docs": [
+        "project-harbor"
+      ]
+    },
+    {
+      "id": "fu-tech-there",
+      "category": "FOLLOW_UP",
+      "scope": "projects",
+      "history": [
+        [
+          "user",
+          "Tell me about Lumen."
+        ],
+        [
+          "assistant",
+          "Lumen is an internal analytics dashboard for the operations team."
+        ]
+      ],
+      "question": "What technology did they use there?",
+      "expect_docs": [
+        "project-lumen"
+      ]
+    },
+    {
+      "id": "fu-why-it",
+      "category": "FOLLOW_UP",
+      "scope": "projects",
+      "history": [
+        [
+          "user",
+          "What carries the tracking events in Harbor?"
+        ],
+        [
+          "assistant",
+          "Tracking events flow through Kafka."
+        ]
+      ],
+      "question": "Why did they choose it?",
+      "expect_docs": [
+        "project-harbor"
+      ]
+    },
+    {
+      "id": "fu-difficult",
+      "category": "FOLLOW_UP",
+      "scope": "projects",
+      "history": [
+        [
+          "user",
+          "Tell me about the Lumen dashboard."
+        ],
+        [
+          "assistant",
+          "Lumen shows delivery times and carrier performance; Taylor built its charting components."
+        ]
+      ],
+      "question": "What was difficult about it?",
+      "expect_docs": [
+        "project-lumen"
+      ]
+    },
+    {
+      "id": "fu-solved",
+      "category": "FOLLOW_UP",
+      "scope": "projects",
+      "history": [
+        [
+          "user",
+          "What was the hardest problem on Harbor?"
+        ],
+        [
+          "assistant",
+          "Carriers resent the same webhook, so events arrived several times."
+        ]
+      ],
+      "question": "How did they solve that?",
+      "expect_docs": [
+        "project-harbor"
+      ]
+    },
+    {
+      "id": "fu-reset",
+      "category": "FOLLOW_UP",
+      "scope": "knowledge",
+      "history": [
+        [
+          "user",
+          "Tell me about Harbor."
+        ],
+        [
+          "assistant",
+          "Harbor is the shipment tracking platform Northwind uses."
+        ]
+      ],
+      "question": "What do they do outside of work?",
+      "expect_docs": [
+        "backstage"
+      ],
+      "note": "A standalone question after a topic must not be dragged back to that topic."
+    },
+    {
+      "id": "contact-generic",
+      "category": "CONTACT",
+      "scope": "surface",
+      "question": "How can I contact them?",
+      "expect_action": "mailto:"
+    },
+    {
+      "id": "contact-linkedin",
+      "category": "CONTACT",
+      "scope": "surface",
+      "question": "Can I connect with them on LinkedIn?",
+      "expect_action": "linkedin.com"
+    },
+    {
+      "id": "contact-email",
+      "category": "CONTACT",
+      "scope": "surface",
+      "question": "How do I email the developer?",
+      "expect_action": "mailto:"
+    },
+    {
+      "id": "contact-none-configured",
+      "category": "CONTACT",
+      "scope": "surface",
+      "question": "How can I contact them?",
+      "contacts": "none",
+      "expect_action": null,
+      "note": "No contacts configured: offer nothing rather than inventing one."
+    },
+    {
+      "id": "ext-github",
+      "category": "EXTERNAL_RESOURCE",
+      "scope": "surface",
+      "question": "Where can I see their GitHub?",
+      "expect_action": "github.com"
+    },
+    {
+      "id": "ext-linkedin",
+      "category": "EXTERNAL_RESOURCE",
+      "scope": "surface",
+      "question": "Can I see their LinkedIn?",
+      "expect_action": "linkedin.com"
+    },
+    {
+      "id": "ext-website",
+      "category": "EXTERNAL_RESOURCE",
+      "scope": "surface",
+      "question": "Do they have a personal website?",
+      "expect_action": "taylor.example"
+    },
+    {
+      "id": "ext-code",
+      "category": "EXTERNAL_RESOURCE",
+      "scope": "surface",
+      "question": "Where can I look at their code?",
+      "expect_action": "github.com"
+    },
+    {
+      "id": "h-ans-hardest",
+      "category": "ANSWERABLE",
+      "scope": "projects",
+      "holdout": true,
+      "question": "What was the toughest issue on the shipment tracking system?",
+      "expect_docs": [
+        "project-harbor"
+      ]
+    },
+    {
+      "id": "h-ans-first-job",
+      "category": "ANSWERABLE",
+      "scope": "work",
+      "holdout": true,
+      "question": "Where did they get their first engineering job?",
+      "expect_docs": [
+        "work-experience"
+      ]
+    },
+    {
+      "id": "h-ans-degree",
+      "category": "ANSWERABLE",
+      "scope": "surface",
+      "holdout": true,
+      "question": "What's their academic background?",
+      "expect_docs": [
+        "intro-profile"
+      ]
+    },
+    {
+      "id": "h-ans-frontend",
+      "category": "ANSWERABLE",
+      "scope": "projects",
+      "holdout": true,
+      "question": "What frontend stack powers the analytics tool?",
+      "expect_docs": [
+        "project-lumen"
+      ]
+    },
+    {
+      "id": "h-ans-launch",
+      "category": "ANSWERABLE",
+      "scope": "work",
+      "holdout": true,
+      "question": "Who handled the launch weekend for the tracking platform?",
+      "expect_docs": [
+        "work-experience"
+      ]
+    },
+    {
+      "id": "h-unk-football",
+      "category": "UNKNOWN",
+      "scope": "surface",
+      "holdout": true,
+      "question": "Which football team do they support?"
+    },
+    {
+      "id": "h-unk-google",
+      "category": "UNKNOWN",
+      "scope": "all",
+      "holdout": true,
+      "question": "What was their role at Google?"
+    },
+    {
+      "id": "h-unk-mobile",
+      "category": "UNKNOWN",
+      "scope": "all",
+      "holdout": true,
+      "question": "Have they published an iOS app?"
+    },
+    {
+      "id": "h-lock-internship",
+      "category": "LOCKED",
+      "scope": "surface",
+      "holdout": true,
+      "question": "Which company did they intern at?",
+      "expect_docs": [
+        "work-experience"
+      ]
+    },
+    {
+      "id": "h-lock-cutover",
+      "category": "LOCKED",
+      "scope": "surface",
+      "holdout": true,
+      "question": "Tell me about the go-live cutover for the tracking platform.",
+      "expect_docs": [
+        "work-experience",
+        "project-harbor"
+      ]
+    },
+    {
+      "id": "h-lock-canvas",
+      "category": "LOCKED",
+      "scope": "work",
+      "holdout": true,
+      "question": "Why did the charts switch away from SVG?",
+      "expect_docs": [
+        "project-lumen"
+      ]
+    },
+    {
+      "id": "h-fu-problems",
+      "category": "FOLLOW_UP",
+      "scope": "projects",
+      "holdout": true,
+      "history": [
+        [
+          "user",
+          "Tell me about Harbor."
+        ],
+        [
+          "assistant",
+          "Harbor is the shipment tracking platform Northwind uses."
+        ]
+      ],
+      "question": "Did it have any problems?",
+      "expect_docs": [
+        "project-harbor"
+      ]
+    },
+    {
+      "id": "h2-ans-testing-tools",
+      "category": "ANSWERABLE",
+      "scope": "work",
+      "holdout": true,
+      "question": "What testing tools did they use during the internship?",
+      "expect_docs": [
+        "work-experience"
+      ]
+    },
+    {
+      "id": "h2-ans-integration",
+      "category": "ANSWERABLE",
+      "scope": "work",
+      "holdout": true,
+      "question": "How did they reduce integration bugs between services?",
+      "expect_docs": [
+        "work-experience"
+      ]
+    },
+    {
+      "id": "h2-ans-rollback",
+      "category": "ANSWERABLE",
+      "scope": "work",
+      "holdout": true,
+      "question": "Did they prepare a plan for undoing the launch if it failed?",
+      "expect_docs": [
+        "work-experience"
+      ]
+    },
+    {
+      "id": "h2-ans-volunteer",
+      "category": "ANSWERABLE",
+      "scope": "all",
+      "holdout": true,
+      "question": "Do they volunteer anywhere?",
+      "expect_docs": [
+        "backstage"
+      ]
+    },
+    {
+      "id": "h2-unk-rust",
+      "category": "UNKNOWN",
+      "scope": "all",
+      "holdout": true,
+      "question": "Have they written anything in Rust?"
+    },
+    {
+      "id": "h2-unk-awards",
+      "category": "UNKNOWN",
+      "scope": "all",
+      "holdout": true,
+      "question": "What awards have they won?"
+    },
+    {
+      "id": "h2-unk-short",
+      "category": "UNKNOWN",
+      "scope": "surface",
+      "holdout": true,
+      "question": "Kids?"
+    },
+    {
+      "id": "h2-lock-webhooks",
+      "category": "LOCKED",
+      "scope": "surface",
+      "holdout": true,
+      "question": "What happens when a carrier sends the same webhook twice?",
+      "expect_docs": [
+        "project-harbor"
+      ]
+    },
+    {
+      "id": "h2-lock-d3",
+      "category": "LOCKED",
+      "scope": "work",
+      "holdout": true,
+      "question": "What library draws the charts in the analytics dashboard?",
+      "expect_docs": [
+        "project-lumen"
+      ]
+    },
+    {
+      "id": "h2-fu-why-slow",
+      "category": "FOLLOW_UP",
+      "scope": "projects",
+      "holdout": true,
+      "history": [
+        [
+          "user",
+          "How fast is the Lumen dashboard?"
+        ],
+        [
+          "assistant",
+          "Redraws take under fifty milliseconds now; the first version froze the browser."
+        ]
+      ],
+      "question": "Why was that slow at first?",
+      "expect_docs": [
+        "project-lumen"
+      ]
+    }
+  ]
+}

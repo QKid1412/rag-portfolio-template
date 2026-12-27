@@ -1,0 +1,6 @@
+# Local embeddings — only needed when running without an OpenAI API key.
+# Pulls in PyTorch, so this is a large install (~2 GB). Everything else in
+# requirements.txt is small; keep them separate so a key-configured deploy
+# doesn't have to download a deep-learning stack it will never use.
+-r requirements.txt
+sentence-transformers==3.3.1

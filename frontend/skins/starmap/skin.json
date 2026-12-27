@@ -1,0 +1,12 @@
+{
+  "name": "Star map",
+  "description": "A quiet night sky of questions, with a shooting star now and then: each one is a star that lights up once it is answered, and the stars you asked about join into a constellation. Tiers, invitations, English and Chinese.",
+  "colors": [
+    {"id": "midnight", "name": "Midnight", "swatch": "#f3dfa6", "background": "#0d1736", "text": "#eef2ff"},
+    {"id": "moonlight", "name": "Moonlight", "swatch": "#f8ecc6", "background": "#1a2f4c", "text": "#f3f7fb"},
+    {"id": "deepsea", "name": "Deep sea", "swatch": "#c9f0dc", "background": "#08232f", "text": "#e9f7f7"},
+    {"id": "pine", "name": "Pine night", "swatch": "#f0e0a2", "background": "#0d2622", "text": "#eef7ef"},
+    {"id": "violet", "name": "Violet night", "swatch": "#f4d3c2", "background": "#1b1636", "text": "#f4f0ff"},
+    {"id": "afterglow", "name": "Afterglow", "swatch": "#f6cf9f", "background": "#141b40", "text": "#fbf1f0"}
+  ]
+}

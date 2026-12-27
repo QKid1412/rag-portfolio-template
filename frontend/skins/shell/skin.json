@@ -1,0 +1,11 @@
+{
+  "name": "Shell",
+  "description": "A terminal. Ask in plain words or type commands; challenges run at the prompt.",
+  "options": ["density", "width", "accent"],
+  "colors": [
+    {"id": "phosphor", "name": "Phosphor", "swatch": "#5eea92", "background": "#06251b", "text": "#cdf1d8"},
+    {"id": "amber", "name": "Amber", "swatch": "#ffb52e", "background": "#2d1606", "text": "#ffe0ae"},
+    {"id": "ice", "name": "Ice", "swatch": "#6fe6fa", "background": "#0d1f4a", "text": "#d9e7ff"},
+    {"id": "paper", "name": "Paper", "swatch": "#14603c", "background": "#fdf0d5", "text": "#22372b"}
+  ]
+}

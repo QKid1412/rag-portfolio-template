@@ -1,0 +1,168 @@
+{
+  "settings": {
+    "levels_enabled": true
+  },
+  "branding": {
+    "site_name": "My Portfolio",
+    "tagline": "A portfolio you can talk to, and unlock.",
+    "intro": "Ask about my work, my projects, or how I think. Answers come only from what I've written, and some parts open once you answer a question.",
+    "welcome_message": "Start anywhere. Ask what I do, what I've worked on, or how I think about a problem.",
+    "suggested_questions": [
+      "Who are you, in one paragraph?",
+      "What work are you proudest of?",
+      "What are you strongest at?"
+    ],
+    "theme": "editorial",
+    "accent": null
+  },
+  "owner": {
+    "name": "",
+    "headline": "",
+    "bio": ""
+  },
+  "footer": {
+    "show": true,
+    "tagline": "Ask questions. Explore the work.",
+    "note": "",
+    "contacts": [
+      {
+        "id": "email",
+        "label": "Email",
+        "kind": "email",
+        "value": "hello@example.com",
+        "enabled": false,
+        "order": 1
+      },
+      {
+        "id": "github",
+        "label": "GitHub",
+        "kind": "url",
+        "value": "https://github.com/example",
+        "enabled": false,
+        "order": 2
+      },
+      {
+        "id": "linkedin",
+        "label": "LinkedIn",
+        "kind": "url",
+        "value": "https://linkedin.com/in/example",
+        "enabled": false,
+        "order": 3
+      }
+    ]
+  },
+  "levels": [
+    {
+      "id": "surface",
+      "name": "The Surface",
+      "subtitle": "Introduction",
+      "description": "The short version: who this is, where they came from, and what they're for.",
+      "order": 1,
+      "visibility": "public",
+      "unlock": { "type": "always" },
+      "challenges": [
+        {
+          "id": "surface-training",
+          "type": "short_text",
+          "prompt": "Which two fields does their training combine?",
+          "expected": "hospitality and graphic design",
+          "hint": "Ask about their training or background. The answer is in the first paragraph.",
+          "explanation": "Hospitality shapes how they look after people; graphic design shapes how clearly things are explained.",
+          "order": 1
+        },
+        {
+          "id": "surface-open",
+          "type": "yes_no",
+          "prompt": "Are they currently open to new opportunities?",
+          "expected": "yes",
+          "hint": "Try asking about their availability.",
+          "order": 2
+        }
+      ]
+    },
+    {
+      "id": "work",
+      "name": "The Work",
+      "subtitle": "Experience",
+      "description": "Roles held, responsibilities, and what came of them.",
+      "order": 2,
+      "visibility": "gated",
+      "unlock": { "type": "challenges", "level_id": "surface", "required_correct": 2 },
+      "challenges": [
+        {
+          "id": "work-duties",
+          "type": "multiple_choice",
+          "prompt": "As an event coordinator, what did they look after day to day?",
+          "expected": "b",
+          "options": [
+            {
+              "id": "a",
+              "text": "Ticket sales and advertising"
+            },
+            {
+              "id": "b",
+              "text": "Venue bookings and supplier contracts"
+            },
+            {
+              "id": "c",
+              "text": "Lighting and sound"
+            },
+            {
+              "id": "d",
+              "text": "Transport and parking"
+            }
+          ],
+          "hint": "Ask what they did as an event coordinator.",
+          "order": 1
+        },
+        {
+          "id": "work-roles",
+          "type": "number",
+          "prompt": "How many distinct roles are described in their experience?",
+          "expected": "2",
+          "tolerance": 0,
+          "hint": "Count the job titles, not the individual responsibilities.",
+          "explanation": "An event coordinator role and an event assistant role.",
+          "order": 2
+        }
+      ]
+    },
+    {
+      "id": "craft",
+      "name": "The Craft",
+      "subtitle": "How it's done",
+      "description": "Projects, trade-offs, and the reasoning behind the decisions.",
+      "order": 3,
+      "visibility": "gated",
+      "unlock": { "type": "challenges", "level_id": "work", "required_correct": 2 },
+      "challenges": [
+        {
+          "id": "craft-run-sheets",
+          "type": "free_text",
+          "prompt": "At the food festival, each team got its own one-page run sheet. Why does that beat one long plan for everybody?",
+          "expected": "People on a busy day only read what is about them. One page shows a team its times, its place and who to call, so nobody has to search a long plan while guests are waiting.",
+          "hint": "Ask about the run sheets at the Riverside Food Festival, and think about a busy day.",
+          "order": 1
+        },
+        {
+          "id": "craft-reading-night",
+          "type": "short_text",
+          "prompt": "Their library reading night demonstrates two skills. Name either one.",
+          "expected": "visual design",
+          "hint": "Ask about the Library Reading Night and what it demonstrates.",
+          "order": 2
+        }
+      ]
+    },
+    {
+      "id": "backstage",
+      "name": "Behind the Scenes",
+      "subtitle": "Hidden",
+      "description": "Working philosophy, side quests, and the things that never fit on a CV.",
+      "order": 4,
+      "visibility": "gated",
+      "unlock": { "type": "previous_level", "level_id": "craft" },
+      "challenges": []
+    }
+  ]
+}

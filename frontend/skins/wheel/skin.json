@@ -1,0 +1,12 @@
+{
+  "name": "Wheel",
+  "description": "A profile card beside a wheel of questions: spin it to pick one, and it moves into the card when the chat starts. Tiers, invitations, English and Chinese.",
+  "colors": [
+    {"id": "lagoon", "name": "Lagoon", "swatch": "#0b6167", "background": "#b5dfd9", "text": "#0b3336"},
+    {"id": "sky", "name": "Sky", "swatch": "#1d52c4", "background": "#bfdcff", "text": "#0f2a55"},
+    {"id": "glacier", "name": "Glacier", "swatch": "#1f5f7f", "background": "#c2dce8", "text": "#12303f"},
+    {"id": "peach", "name": "Peach", "swatch": "#2a6468", "background": "#f7d9bf", "text": "#33302a"},
+    {"id": "matcha", "name": "Matcha", "swatch": "#32702f", "background": "#cfe5ad", "text": "#1f3a1c"},
+    {"id": "tide", "name": "Night tide", "swatch": "#8fd3cf", "background": "#0b1e2b", "text": "#eaf4f8"}
+  ]
+}

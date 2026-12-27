@@ -1,0 +1,219 @@
+/* Wheel: a profile card beside a wheel of questions. Colours are
+   variables: --wh-* for the page and the wheel, --cp-* for the shared parts
+   (chat-page.css). frontend/tests/wheel.test.mjs checks their contrast. */
+@import url("/static/css/chat-page.css");
+@import url("https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&display=swap");
+
+/* --------------------------------------------------------------- colours -- */
+
+/* Soft and mostly cool. Every page has a colour, none of them pink, purple,
+   black, white or grey, and every wheel is two families of it. [data-wh-scheme] shows one inside the palette menu.
+   w1-w6 are the wheel's places, t1-t6 the words on them. */
+:root, [data-wh-scheme="lagoon"] {
+  color-scheme: light;
+  --wh-page: #b5dfd9; --cp-panel: #ffffff; --cp-soft: #e6f5f2; --cp-line: #cbe6e1;
+  --cp-text: #0b3336; --cp-quiet: #3f6467; --cp-accent: #0b6167; --cp-on-accent: #ffffff; --cp-bad: #a3271c;
+  --wh-w1: #0b6167; --wh-t1: #ffffff; --wh-w2: #ffc99c; --wh-t2: #0b3336; --wh-w3: #86d3c7; --wh-t3: #0b3336;
+  --wh-w4: #ffecd6; --wh-t4: #0b3336; --wh-w5: #f4a271; --wh-t5: #0b3336; --wh-w6: #c5ebe4; --wh-t6: #0b3336;
+}
+:root[data-theme="sky"], [data-wh-scheme="sky"] {
+  color-scheme: light;
+  --wh-page: #bfdcff; --cp-panel: #ffffff; --cp-soft: #e9f3ff; --cp-line: #d0e3fa;
+  --cp-text: #0f2a55; --cp-quiet: #475f87; --cp-accent: #1d52c4; --cp-on-accent: #ffffff; --cp-bad: #a3271c;
+  --wh-w1: #1d52c4; --wh-t1: #ffffff; --wh-w2: #ffd766; --wh-t2: #0f2a55; --wh-w3: #8fc2ff; --wh-t3: #0f2a55;
+  --wh-w4: #fff0bd; --wh-t4: #0f2a55; --wh-w5: #6ba6f8; --wh-t5: #0f2a55; --wh-w6: #d9eaff; --wh-t6: #0f2a55;
+}
+:root[data-theme="glacier"], [data-wh-scheme="glacier"] {
+  color-scheme: light;
+  --wh-page: #c2dce8; --cp-panel: #ffffff; --cp-soft: #ebf4f8; --cp-line: #d3e5ed;
+  --cp-text: #12303f; --cp-quiet: #476374; --cp-accent: #1f5f7f; --cp-on-accent: #ffffff; --cp-bad: #a3271c;
+  --wh-w1: #1f5f7f; --wh-t1: #ffffff; --wh-w2: #b9dfd2; --wh-t2: #12303f; --wh-w3: #92c3da; --wh-t3: #12303f;
+  --wh-w4: #e0f1ea; --wh-t4: #12303f; --wh-w5: #7dbfb2; --wh-t5: #12303f; --wh-w6: #d2e7f1; --wh-t6: #12303f;
+}
+:root[data-theme="peach"], [data-wh-scheme="peach"] {
+  color-scheme: light;
+  --wh-page: #f7d9bf; --cp-panel: #ffffff; --cp-soft: #fdf3ea; --cp-line: #f3e2d2;
+  --cp-text: #33302a; --cp-quiet: #665a4c; --cp-accent: #2a6468; --cp-on-accent: #ffffff; --cp-bad: #a3271c;
+  --wh-w1: #2a6468; --wh-t1: #ffffff; --wh-w2: #ffcd94; --wh-t2: #33302a; --wh-w3: #a3cfc9; --wh-t3: #33302a;
+  --wh-w4: #ffe9cf; --wh-t4: #33302a; --wh-w5: #f5ad7c; --wh-t5: #33302a; --wh-w6: #d5eae6; --wh-t6: #33302a;
+}
+:root[data-theme="matcha"], [data-wh-scheme="matcha"] {
+  color-scheme: light;
+  --wh-page: #cfe5ad; --cp-panel: #ffffff; --cp-soft: #f0f7e3; --cp-line: #dcebc4;
+  --cp-text: #1f3a1c; --cp-quiet: #4d6542; --cp-accent: #32702f; --cp-on-accent: #ffffff; --cp-bad: #a3271c;
+  --wh-w1: #32702f; --wh-t1: #ffffff; --wh-w2: #aadccd; --wh-t2: #1f3a1c; --wh-w3: #a5d07c; --wh-t3: #1f3a1c;
+  --wh-w4: #e0f3ea; --wh-t4: #1f3a1c; --wh-w5: #7dbb5e; --wh-t5: #1f3a1c; --wh-w6: #d8ecb9; --wh-t6: #1f3a1c;
+}
+:root[data-theme="tide"], [data-wh-scheme="tide"] {
+  color-scheme: dark;
+  --wh-page: #0b1e2b; --cp-panel: #132d3e; --cp-soft: #1d3d51; --cp-line: #2a4d63;
+  --cp-text: #eaf4f8; --cp-quiet: #a9c4d1; --cp-accent: #8fd3cf; --cp-on-accent: #0c2433; --cp-bad: #ffb0a0;
+  --wh-w1: #8fd3cf; --wh-t1: #0c2433; --wh-w2: #27607f; --wh-t2: #ffffff; --wh-w3: #ecd9a8; --wh-t3: #0c2433;
+  --wh-w4: #2c6f7c; --wh-t4: #ffffff; --wh-w5: #cfe6ee; --wh-t5: #0c2433; --wh-w6: #83b3d8; --wh-t6: #0c2433;
+}
+
+/* ----------------------------------------------------------------- frame -- */
+
+html, body { height: 100%; background: var(--wh-page); }
+.wh, .cp-sheet { --cp-round: 15px; font: 400 17px/1.7 Figtree, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif; }
+.wh { --cp-side: clamp(16px, 8%, 88px); height: 100vh; height: 100dvh; display: flex; gap: 14px; padding: 16px; overflow: hidden; }
+
+.wh-card, .wh-panel { background: var(--cp-panel); border-radius: 26px; }
+.wh-card { width: 300px; flex: none; min-height: 0; padding: 26px 26px 22px; display: flex; flex-direction: column; position: relative; z-index: 2; }
+.wh-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+
+.cp-avatar { background: var(--cp-accent); color: var(--cp-on-accent); }
+@media (min-width: 761px) {
+  .cp-avatar { width: 54px; height: 54px; font-size: 21px; }
+  .cp-name { font-size: 19px; }
+}
+
+.cp-tiers { margin-top: 22px; min-height: 0; overflow-y: auto; scrollbar-width: thin; display: flex; flex-direction: column; gap: 6px; }
+.cp-tier, .cp-invite { flex: none; }
+.cp-tier {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; text-align: left; line-height: 1.4;
+  min-height: 44px; padding: 10px 16px; border-radius: 16px;
+}
+.cp-tier:not(.is-locked) { background: var(--cp-soft); }
+.cp-tier:hover { background: var(--cp-soft); }
+.cp-tier-name { font-weight: 500; }
+.cp-tier-how { grid-column: 1; font-size: 14px; color: var(--cp-quiet); }
+.cp-tier .icon { grid-area: 1 / 2 / 3 / 3; }
+.cp-invite { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; font-size: 15px; color: var(--cp-quiet); }
+.cp-invite:hover { color: var(--cp-text); }
+
+.wh-dock { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 10px 0; }
+/* With many tiers their list scrolls, so the wheel always has its place. */
+.wh:not(.is-home) .wh-dock { min-height: 256px; }
+.cp-contacts { flex: none; display: flex; flex-wrap: wrap; gap: 8px; font-size: 15px; }
+.cp-contacts a { display: flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: 12px; background: var(--cp-soft); color: inherit; text-decoration: none; }
+.cp-contacts a:hover { background: var(--cp-line); }
+.cp-contacts .icon { display: none; }
+
+/* --------------------------------------------------------------- toolbar -- */
+
+.wh-top { flex: none; min-height: 58px; padding: 14px 16px 0; display: flex; align-items: center; gap: 12px; }
+.cp-toolbar { margin-left: auto; }
+.cp-tool { border-radius: 14px; }
+.wh .theme-swatch { position: relative; transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1); }
+.wh .theme-swatch::after { content: ""; position: absolute; inset: 35%; border-radius: 50%; background: var(--cp-panel); }
+.wh .theme-option:hover .theme-swatch { transform: rotate(60deg); }
+.wh .theme-option[aria-checked="true"] .theme-swatch { outline: 3px solid var(--cp-accent); outline-offset: 3px; }
+:root[data-motion="off"] .wh .theme-swatch { transition: none; }
+@media (prefers-reduced-motion: reduce) { .wh .theme-swatch { transition: none; } }
+.cp-earlier { padding-left: 8px; }
+
+/* ----------------------------------------------------------------- wheel -- */
+
+.wh-stage { flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; gap: clamp(20px, 5%, 52px); padding: 0 24px 12px; position: relative; }
+.wh-wheel { --wh-size: 300px; position: relative; width: var(--wh-size); height: var(--wh-size); flex: none; user-select: none; -webkit-user-select: none; }
+.wh-wheel.is-moving { z-index: 5; }
+.wh-disc {
+  box-shadow: 0 0 0 calc(var(--wh-size) * 0.018) var(--cp-soft), 0 calc(var(--wh-size) * 0.05) calc(var(--wh-size) * 0.1) calc(var(--wh-size) * -0.03) color-mix(in srgb, var(--cp-accent) 45%, transparent);
+  position: absolute; inset: 0; border-radius: 50%; touch-action: none; cursor: grab; }
+.wh-disc:active { cursor: grabbing; }
+.wh-label {
+  position: absolute; left: 50%; top: 50%; width: 50%; height: calc(var(--wh-size) * 0.22); margin-top: calc(var(--wh-size) * -0.11);
+  transform-origin: 0 50%; padding: 0 calc(var(--wh-size) * 0.045) 0 calc(var(--wh-size) * 0.125);
+  display: grid; place-items: center; pointer-events: none; border-radius: 12px;
+  font-weight: 500; font-size: max(12.5px, calc(var(--wh-size) * 0.035)); line-height: 1.32;
+  transition: opacity 0.18s;
+}
+/* The line between two places. */
+.wh-label::before {
+  content: ""; position: absolute; left: 0; top: calc(50% - var(--wh-size) * 0.003); width: 100%; height: calc(var(--wh-size) * 0.006); min-height: 1px;
+  background: var(--cp-panel); transform-origin: 0 50%; transform: rotate(var(--wh-half));
+}
+.wh-label.is-long { font-size: max(12px, calc(var(--wh-size) * 0.03)); line-height: 1.25; padding-left: calc(var(--wh-size) * 0.14); }
+.wh-label span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; text-align: center; text-wrap: balance; transition: opacity 0.18s; }
+.wh-label.is-off span { opacity: 0; }
+.wh-label.is-turned span { transform: rotate(180deg); }
+.wh-label:focus-visible { outline-color: currentColor; outline-offset: -4px; }
+.wh-label-1 { color: var(--wh-t1); } .wh-label-2 { color: var(--wh-t2); } .wh-label-3 { color: var(--wh-t3); }
+.wh-label-4 { color: var(--wh-t4); } .wh-label-5 { color: var(--wh-t5); } .wh-label-6 { color: var(--wh-t6); }
+.wh-label span, .wh-pick-question { word-break: keep-all; overflow-wrap: anywhere; }
+.wh-hub {
+  position: absolute; left: 50%; top: 50%; width: 21%; height: 21%; transform: translate(-50%, -50%); border-radius: 50%;
+  background: var(--cp-panel); color: var(--cp-accent); box-shadow: 0 3px 14px rgb(0 0 0 / 0.2);
+  font-weight: 600; font-size: calc(var(--wh-size) * 0.047); line-height: 1;
+}
+/* A panel-coloured edge keeps the pointer apart from a slice of its own colour. */
+.wh-pointer, .wh-pointer::after { clip-path: polygon(0 50%, 100% 0, 100% 100%); }
+.wh-pointer {
+  position: absolute; top: 50%; right: calc(var(--wh-size) * -0.05); width: calc(var(--wh-size) * 0.11); height: calc(var(--wh-size) * 0.1);
+  transform: translateY(-50%); transform-origin: 100% 50%; background: var(--cp-panel);
+}
+.wh-pointer::after { content: ""; position: absolute; inset: 14% 0 14% 22%; background: var(--cp-text); }
+.wh-wheel.is-docked .wh-label span { opacity: 0; }
+.wh-wheel.is-docked .wh-hub { width: 32%; height: 32%; font-size: max(14px, calc(var(--wh-size) * 0.085)); }
+
+.wh-pick { width: min(300px, 36%); display: flex; flex-direction: column; align-items: flex-start; gap: 14px; transition: opacity 0.2s; }
+.wh-pick:only-child { width: min(560px, 100%); }
+.wh-pick.is-waiting { opacity: 0.35; }
+.wh-welcome, .wh-pick-question { font-size: 25px; line-height: 1.4; font-weight: 500; text-wrap: balance; }
+.wh-intro { line-height: 1.65; }
+.wh-pick-hint { font-size: 16px; line-height: 1.6; color: var(--cp-quiet); }
+.wh-pick-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.wh-hub:active { scale: 0.97; }
+
+.wh-dock .wh-pick { width: 100%; min-height: 104px; align-items: center; text-align: center; gap: 10px; }
+.wh-dock .wh-pick-question { font-size: 17px; line-height: 1.45; }
+.wh-dock .wh-pick-actions { justify-content: center; }
+.wh-dock .cp-btn { padding: 6px 14px; font-size: 16px; border-radius: 13px; min-height: 40px; }
+.wh-dock .wh-pick-hint { font-size: 15px; }
+.wh-stage.is-narrow { flex-direction: column; gap: 12px; padding: 0 14px 6px; }
+.wh-stage.is-narrow .wh-pick { width: 100%; align-items: center; text-align: center; gap: 8px; }
+.wh-stage.is-narrow .wh-pick-actions { justify-content: center; }
+.wh-stage.is-narrow .wh-welcome, .wh-stage.is-narrow .wh-pick-question { font-size: 19px; }
+.wh-stage.is-narrow .wh-intro { display: none; }
+.wh-stage.is-narrow .wh-pick-hint { font-size: 15px; line-height: 1.5; }
+.wh-fireworks { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9; }
+
+/* ------------------------------------------------------------------ talk -- */
+
+.cp-question { align-self: flex-end; max-width: 82%; padding: 10px 18px; border-radius: 21px; background: var(--cp-accent); color: var(--cp-on-accent); font-weight: 500; }
+
+/* ---------------------------------------------------------------- asking -- */
+
+.wh-strip { flex: none; padding: 0 var(--cp-side); }
+
+/* ---------------------------------------------------------- small screens -- */
+
+@media (max-width: 1040px) { .wh-card { width: 260px; padding: 22px 18px 18px; } }
+@media (max-height: 740px) and (min-width: 761px) {
+  .cp-tier-how { display: none; }
+  .cp-tiers { margin-top: 14px; }
+  .wh-card { padding-top: 20px; padding-bottom: 16px; }
+  .wh-dock { gap: 8px; padding: 4px 0; }
+  .wh:not(.is-home) .wh-dock { min-height: 236px; }
+}
+@media (max-width: 760px) {
+  .wh { flex-direction: column; padding: 8px; gap: 8px; --cp-side: 14px; }
+  .wh-card, .wh-panel { border-radius: 22px; }
+  .wh-card { width: auto; padding: 12px 14px; }
+  .wh:not(.is-home) .wh-dock, .wh-dock { display: none; }
+  .wh-card { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px 4px; }
+  .cp-who { width: 100%; padding-right: 52px; }
+  .cp-tiers { flex: 1; min-width: 0; margin: 0; flex-direction: row; overflow-x: auto; scrollbar-width: none; }
+  .cp-tier { display: flex; gap: 6px; flex: none; padding: 6px 14px; font-size: 16px; }
+  .cp-tier-how, .cp-invite span { display: none; }
+  .cp-invite { flex: none; width: 40px; justify-content: center; padding: 0; }
+  .cp-contacts { flex-wrap: nowrap; gap: 0; }
+  .cp-contacts a { width: 40px; min-height: 44px; padding: 0; justify-content: center; background: none; }
+  .cp-contacts span { display: none; } .cp-contacts .icon { display: block; width: 20px; height: 20px; }
+  /* The toolbar sits in the profile card's corner: the panel needs the height. */
+  .wh-top { min-height: 0; padding: 0; }
+  .wh-top:has(.cp-earlier, .kit-intro-button) { padding: 10px 14px 0; }
+  .wh:not(.is-home) .cp-intro { display: none; }
+  .cp-toolbar { position: absolute; right: 20px; top: 18px; z-index: 4; }
+  .cp-talk { padding-top: 16px; }
+  .wh-stage { padding-top: 12px; }
+  /* Too small for a word; a press anywhere on it spins. */
+  .cp-ask-row .is-docked .wh-hub { font-size: 0; }
+  .cp-ask-row .wh-hub::after { content: ""; position: absolute; inset: -106%; }
+  .wh-strip .wh-pick { width: 100%; background: var(--cp-soft); border-radius: 18px; padding: 10px 14px; gap: 8px; }
+  .wh-strip .wh-pick.is-idle { display: none; }
+  .wh-strip .wh-pick-question { font-size: 16px; line-height: 1.5; }
+  .wh-strip .cp-btn { min-height: 40px; padding: 5px 14px; font-size: 15px; }
+  .wh-strip .cp-btn:not(.cp-btn-main) { background: var(--cp-panel); }
+}
