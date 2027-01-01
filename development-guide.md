@@ -85,6 +85,7 @@ Key files:
 - `portfolio/store.py` — load order (live → repo seed → defaults) and migrations of older config keys.
 - `setup/` — `import` builds a draft and writes nothing; `apply.py` is the only writer.
 - `main.py` — serves the HTML pages with `{{site_name}}`, `{{page_title}}`, the link-preview tags and so on filled in (HTML-escaped). `preview_image` picks the picture: the owner's, else the avatar, else `frontend/img/initials/`.
+- `seo.py` — what crawlers read: `public_profile` (the profile, public tiers and shown footer links, and nothing else), and from it robots.txt, the sitemap, llms.txt, the structured data and the `<noscript>` summary. Anything new a crawler should see goes through `public_profile`; `tests/test_seo.py` checks that no other tier reaches it.
 
 ## Public vs admin surface
 

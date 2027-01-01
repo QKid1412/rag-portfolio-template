@@ -31,7 +31,7 @@ network.
 | `POST /invitations/redeem` | anyone | 512 KB | code | 10 a minute, 100 a day | a lookup | a use count |
 | `POST /questions/{id}/want` | anyone | 512 KB | id | 20 a minute, 200 a day | a write | a flag on that question |
 | `POST /admin/session` | anyone | 512 KB | key | 10 a minute, 100 a day, and the wrong-key limit | none | nothing (signed cookie, 12 hours) |
-| `GET /portfolio/state`, `/health`, `/skins`, `/profile/avatar`, `/profile/share`, pages | anyone | none | token 4,096 characters | the general limit | a few reads | nothing |
+| `GET /portfolio/state`, `/health`, `/skins`, `/profile/avatar`, `/profile/share`, pages, `/robots.txt`, `/sitemap.xml`, `/llms.txt` | anyone | none | token 4,096 characters | the general limit | a few reads | nothing |
 | `POST /documents/upload` | owner | `UPLOAD_MAX_BYTES` + 256 KB | type and content checked; DOCX unpacks to at most 100 MB | 10 a minute | embeddings | the document, until deleted |
 | `POST /profile/avatar`, `/profile/share` | owner | `AVATAR_MAX_BYTES` + 256 KB | image checked | 10 a minute | none | one image |
 | `POST /setup/import` | owner | 21 MB | 10 MB a file; a LinkedIn export unpacks to at most 20 MB | the general limit | AI drafts | nothing |

@@ -92,6 +92,15 @@ answers, but only for visitors who can open the document's tier.
   **In a public repository these files are public**, optional and invitation
   tiers included.
 
+## What search engines read
+
+Search engines and AI crawlers never read your documents. They get your
+profile (Console → Profile: name, headline, bio, site name and tagline), the
+30-second intro if you show it, the names and descriptions of public tiers,
+your starter questions and footer links. Write those as you would want them
+quoted, and keep anything private out of a public tier's description. Details:
+[deployment-guide.md](deployment-guide.md#search-engines-and-ai-crawlers).
+
 ## Check it
 
 1. Upload, then ask the questions a recruiter would. Check each citation

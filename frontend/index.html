@@ -1,19 +1,21 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="{{palette}}" data-skin="{{skin}}" data-colors="{{colors}}" data-color-choice="{{color_choice}}" data-accent="{{accent}}" data-density="{{density}}" data-width="{{width}}" data-sidebar="{{sidebar}}" data-motion="{{motion}}" data-background="{{background}}" data-chat="{{chat}}" data-preview="{{preview}}">
+<html lang="{{lang}}" data-theme="{{palette}}" data-skin="{{skin}}" data-colors="{{colors}}" data-color-choice="{{color_choice}}" data-accent="{{accent}}" data-density="{{density}}" data-width="{{width}}" data-sidebar="{{sidebar}}" data-motion="{{motion}}" data-background="{{background}}" data-chat="{{chat}}" data-preview="{{preview}}">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <!-- The {{...}} values are filled in by the server from the portfolio's
        settings; see render_page and serve_index in backend/app/main.py. -->
   <meta name="description" content="{{site_description}}" />
+  {{address_tags}}
   <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="{{site_name}}" />
   <meta property="og:title" content="{{page_title}}" />
   <meta property="og:description" content="{{site_description}}" />
-  <meta property="og:url" content="{{page_url}}" />
   <meta property="og:image" content="{{share_image}}" />
   <meta name="twitter:card" content="{{share_card}}" />
   <meta name="color-scheme" content="light dark" />
   <title>{{page_title}}</title>
+  {{structured_data}}
 
   <link id="favicon" rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%231b1a17'/%3E%3Cpath d='M30 66 50 28l20 38' fill='none' stroke='%239a3412' stroke-width='7' stroke-linejoin='round'/%3E%3C/svg%3E" />
 
@@ -48,7 +50,7 @@
   <a class="skip-link" href="#ask">Skip to the question box</a>
 
   <div id="app" aria-busy="true">
-    <noscript><p class="boot-error">This portfolio needs JavaScript to answer questions.</p></noscript>
+    <noscript>{{public_summary}}</noscript>
   </div>
 
   <script type="module" src="/static/js/boot.js"></script>

@@ -62,6 +62,8 @@ export default {
       // provides as RENDER_EXTERNAL_URL. Set CORS_ORIGINS only for a custom
       // domain. ("{{backend.url}}" can't be used: vibe-deploy can't fill it
       // while creating the service, and Render refuses an empty value.)
+      // No SITE_URL either: the address search engines are given is also
+      // RENDER_EXTERNAL_URL. Set SITE_URL for a custom domain.
       // Render's load balancer is the only way in. It adds to a visitor's
       // own X-Forwarded-For instead of replacing it, so the app takes the
       // address from CF-Connecting-IP there (CLIENT_IP_HEADER's default).

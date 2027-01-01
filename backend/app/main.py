@@ -6,12 +6,13 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
+from app import seo
 from app.api.routes import limiter, router
 from app.config import KEY_PLACEHOLDERS, ROOT_DIR, settings
 from app.db.connection import DatabaseUnavailable
@@ -107,6 +108,17 @@ def warn_about_insecure_config() -> None:
             "R2 is only partly configured: uploads are kept on the local disk. "
             "Set R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME, and "
             "R2_ACCOUNT_ID (or R2_ENDPOINT_URL)."
+        )
+
+    if settings.site_url.strip() and settings.public_url != settings.site_url.strip().rstrip("/"):
+        log.warning(
+            "SITE_URL is not a site address and is ignored. Write it as "
+            "https://www.example.com, with nothing after the domain."
+        )
+    if settings.is_public and not settings.public_url:
+        log.warning(
+            "SITE_URL is not set: the page has no canonical link or structured "
+            "data, and there is no sitemap. Set it to the site's public address."
         )
 
     if settings.cors_origin_list and not settings.cookie_secure:
@@ -302,8 +314,8 @@ async def readable_validation_error(_: Request, exc: RequestValidationError):
 
 def page_title(config: PortfolioConfig) -> str:
     """The site's name, then the owner's headline: "Ada — Music teacher"."""
-    name = localized(config.branding.site_name, "en")
-    headline = localized(config.owner.headline, "en").strip()
+    name = localized(config.branding.site_name, settings.language)
+    headline = localized(config.owner.headline, settings.language).strip()
     return f"{name} — {headline}" if headline and headline != name else name
 
 
@@ -328,25 +340,41 @@ def preview_image(config: PortfolioConfig, address: str) -> tuple[str, str]:
     return f"{address}/static/img/initials/{initial}.png", "summary_large_image"
 
 
-def render_page(filename: str, extra: dict[str, str] | None = None) -> HTMLResponse:
+def avatar_address(address: str) -> str:
+    """The owner's uploaded picture, or "" when there is none."""
+    from app.api.routes import avatar
+
+    try:
+        return address + avatar.url if avatar.url else ""
+    except Exception as exc:  # noqa: BLE001 - the page matters more than its picture
+        log.warning("Couldn't look up the avatar: %s", exc.__class__.__name__)
+        return ""
+
+
+def render_page(
+    filename: str, extra: dict[str, str] | None = None, markup: dict[str, str] | None = None
+) -> HTMLResponse:
     """Serve a page with the site's name and description filled in.
 
     The title and meta tags are what search engines and link previews read,
     and neither runs JavaScript — so they are written on the server from the
     one `site_name` setting rather than patched in by the browser later. This
     is plain placeholder substitution, not a template engine, and every value
-    is HTML-escaped.
+    is HTML-escaped. `markup` holds the few that are HTML already, built and
+    escaped in app/seo.py; they go in first, so no value can add a placeholder.
     """
     branding = load_config().branding
+    lang = settings.language
     values = {
-        "{{site_name}}": html.escape(localized(branding.site_name, "en"), quote=True),
+        "{{lang}}": "zh-CN" if lang == "zh" else "en",
+        "{{site_name}}": html.escape(localized(branding.site_name, lang), quote=True),
         "{{site_description}}": html.escape(
-            localized(branding.tagline, "en") or "An interactive portfolio you can talk to.", quote=True
+            localized(branding.tagline, lang) or "An interactive portfolio you can talk to.", quote=True
         ),
     }
     values.update({key: html.escape(value, quote=True) for key, value in (extra or {}).items()})
     page = (FRONTEND_DIR / filename).read_text(encoding="utf-8")
-    for placeholder, value in values.items():
+    for placeholder, value in {**(markup or {}), **values}.items():
         page = page.replace(placeholder, value)
     return HTMLResponse(
         page,
@@ -398,13 +426,20 @@ def serve_index(request: Request) -> HTMLResponse:
     info = skin_info(chosen)
     color_ids = [item.id for item in info.colors] if info else []
     visitor_colors = branding.allow_visitor_colors and len(color_ids) > 1 and not preview
-    address = (settings.render_external_url.strip() or str(request.base_url)).rstrip("/")
-    image, card = preview_image(config, address)
+    address = seo.public_address(request)
+    here = address or str(request.base_url).rstrip("/")
+    image, card = preview_image(config, here)
+    lang = settings.language
+    profile = seo.public_profile(config, lang)
     return render_page(
         "index.html",
-        {
+        markup={
+            "{{address_tags}}": seo.address_tags(address),
+            "{{structured_data}}": seo.structured_data(profile, address, lang, avatar_address(address)),
+            "{{public_summary}}": seo.summary_html(profile, lang),
+        },
+        extra={
             "{{page_title}}": page_title(config),
-            "{{page_url}}": f"{address}/",
             "{{share_image}}": image,
             "{{share_card}}": card,
             "{{skin}}": chosen,
@@ -416,6 +451,26 @@ def serve_index(request: Request) -> HTMLResponse:
             **{f"{{{{{key}}}}}": value for key, value in appearance.items()},
         },
     )
+
+
+@app.get("/robots.txt", response_class=PlainTextResponse)
+def serve_robots(request: Request) -> str:
+    return seo.robots_txt(seo.public_address(request))
+
+
+@app.get("/sitemap.xml", response_model=None)
+def serve_sitemap(request: Request) -> Response:
+    address = seo.public_address(request)
+    if not address:
+        return PlainTextResponse("No sitemap: SITE_URL is not set.\n", status_code=404)
+    return Response(seo.sitemap_xml(address), media_type="application/xml")
+
+
+@app.get("/llms.txt", response_model=None)
+def serve_llms(request: Request) -> Response:
+    lang = settings.language
+    text = seo.llms_txt(seo.public_profile(load_config(), lang), seo.public_address(request), lang)
+    return Response(text, media_type="text/markdown; charset=utf-8")
 
 
 @app.get("/admin/login", response_class=HTMLResponse)

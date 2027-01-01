@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 from pydantic import field_validator
@@ -18,6 +19,8 @@ KEY_PLACEHOLDERS = {
 
 
 LOCAL_CORS_ORIGINS = "http://localhost:8000,http://127.0.0.1:8000"
+
+_ORIGIN = re.compile(r"https?://[^/\s?#]+", re.IGNORECASE)
 
 
 def looks_like_real_key(key: str) -> bool:
@@ -77,6 +80,14 @@ class Settings(BaseSettings):
     # or a custom domain.
     cors_origins: str = ""
     render_external_url: str = ""
+    # The site's public address, such as https://www.example.com: what the
+    # canonical link, robots.txt, the sitemap and the structured data name.
+    # Blank: RENDER_EXTERNAL_URL on Render; on any other deployed site those
+    # are left out and startup says so. Set it for a custom domain. See
+    # app/seo.py.
+    site_url: str = ""
+    # The language the page is served in before any script runs: en or zh.
+    site_language: str = "en"
     rate_limit_per_minute: int = 20
     # Questions one address may ask per day, answered by AI or not: each one
     # is also embedded, and that costs a little even past the AI allowance.
@@ -209,6 +220,19 @@ class Settings(BaseSettings):
     @property
     def serves_https(self) -> bool:
         return self.render_external_url.strip().lower().startswith("https://")
+
+    @property
+    def public_url(self) -> str:
+        """The site's public address without a trailing slash, or ""."""
+        for value in (self.site_url, self.render_external_url):
+            value = value.strip().rstrip("/")
+            if _ORIGIN.fullmatch(value):
+                return value
+        return ""
+
+    @property
+    def language(self) -> str:
+        return "zh" if self.site_language.strip().lower().startswith("zh") else "en"
 
     @property
     def cookie_secure(self) -> bool:

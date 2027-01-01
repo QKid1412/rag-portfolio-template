@@ -252,6 +252,17 @@ an assumption in the code. The page title and meta tags are written on the
 server from `site_name`, so search engines and link previews see the real name
 without running JavaScript.
 
+### Search engines and AI crawlers
+
+The server also writes a canonical link, Open Graph tags, structured data
+(`WebSite`, `ProfilePage`, `Person`) and a `<noscript>` summary of the public
+profile into the page, and serves `/robots.txt`, `/sitemap.xml` and
+`/llms.txt`. They are built from the profile, public tiers and shown footer
+links only: nothing from a challenge or invitation tier, and no document.
+Set `SITE_URL` to your public address. What is generated, what a crawler
+without JavaScript gets, and what to do after deploying:
+[deployment-guide.md](deployment-guide.md#search-engines-and-ai-crawlers).
+
 If `owner.name` is blank, the assistant is told the name is unknown and must
 not invent one — it never falls back to calling itself by the site name.
 
@@ -556,6 +567,7 @@ document is a metadata edit — no re-embedding.
 | `GET` | `/api/v1/health` | — | Readiness: `ok`, `degraded`, or `unavailable` (503) with the reasons |
 | `GET`/`HEAD` | `/api/v1/live` | — | Liveness only; touches nothing else |
 | `GET` | `/api/v1/portfolio/state` | — | Branding, levels, footer, progress, installed skins |
+| `GET` | `/robots.txt`, `/sitemap.xml`, `/llms.txt` | — | For crawlers, from public settings only (deployment-guide.md → "Search engines and AI crawlers") |
 | `GET` | `/api/v1/skins` | — | Installed themes and their colour schemes |
 | `POST` | `/api/v1/query` | — | Ask a question (access-filtered) |
 | `POST` | `/api/v1/query/stream` | — | The same, with the answer shown while it is written |
@@ -679,6 +691,8 @@ owner, copy, contacts, levels — is configured in the console, not here.
 | `USE_LOCAL_EMBEDDINGS` | `false` | Server — force local embeddings even with a key |
 | `ADMIN_COOKIE_SECURE` | `false` | Server — set `true` behind HTTPS (automatic on Render) |
 | `CORS_ORIGINS` | Render's `RENDER_EXTERNAL_URL`, else localhost | Server — set it for a custom domain |
+| `SITE_URL` | Render's `RENDER_EXTERNAL_URL`, else none | Server — the public address, e.g. `https://www.example.com`, for the canonical link, robots.txt, the sitemap and structured data. Required on a deployed site anywhere but Render's own address; without it those are left out and startup warns |
+| `SITE_LANGUAGE` | `en` | Server — `en` or `zh`: the page's `lang` and the half of `Work \| 工作` lines served before any script runs |
 | `RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_PER_DAY` | `20`, `500` | Server — per-IP limits on `/query` |
 | `CLIENT_IP_HEADER` | `CF-Connecting-IP` on Render, else empty | Server — the header your host's proxy puts the visitor's address in, for the per-visitor limits. Only one that visitors can't set themselves. `none` turns it off |
 | `AI_DAILY_LIMIT` | `300` | Server — the most paid AI calls per UTC day from all visitors together, whatever the console says. `0` = no ceiling. The day's number (100 by default) and each visitor's share are set in Console → Answers & mode |

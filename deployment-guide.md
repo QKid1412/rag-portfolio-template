@@ -98,6 +98,8 @@ PROGRESS_SECRET=another-long-random-secret
 
 # Transport
 CORS_ORIGINS=https://chat.example.com
+# The public address, for the canonical link and the sitemap
+SITE_URL=https://chat.example.com
 RATE_LIMIT_PER_MINUTE=30
 # Paid AI calls visitors can trigger per day, site-wide (see "Capping AI spend")
 AI_DAILY_LIMIT=300
@@ -312,10 +314,73 @@ The site works at its `onrender.com` address with no extra setup. To use your ow
    - Root domain (`example.com`): an `ALIAS`/`ANAME` record pointing to the `onrender.com` address if your DNS provider supports one, otherwise an `A` record to `216.24.57.1`. On Cloudflare, use a `CNAME` set to **DNS only**.
    - Use one as the primary address. Render redirects the other to it, which avoids a redirect loop.
 3. **Wait** for Render to show the domain as verified and its certificate as issued. HTTPS is automatic.
-4. **Allow the new address:** set `CORS_ORIGINS=https://www.example.com` (comma-separate several) in `vibe.config.ts` under `env.backend`, or in Render's environment settings, then redeploy. `ADMIN_COOKIE_SECURE` is already `true`.
+4. **Allow the new address:** set `SITE_URL=https://www.example.com` (the address search engines are given), and `CORS_ORIGINS=https://www.example.com` (comma-separate several) in `vibe.config.ts` under `env.backend`, or in Render's environment settings, then redeploy. `ADMIN_COOKIE_SECURE` is already `true`.
 5. **Check:** open `https://<domain>/api/v1/health`, and sign in at `https://<domain>/admin`.
 
-On your own server (Docker Compose), point the domain's `A` record at the server, terminate HTTPS in the reverse proxy (see "Behind a reverse proxy"), and set `CORS_ORIGINS` the same way.
+On your own server (Docker Compose), point the domain's `A` record at the server, terminate HTTPS in the reverse proxy (see "Behind a reverse proxy"), and set `SITE_URL` and `CORS_ORIGINS` the same way.
+
+## Search engines and AI crawlers
+
+The site is one page that a script fills in, so the server writes what a
+crawler needs into that page and serves three small files. All of it comes
+from the console and two environment variables; nothing is written by hand.
+
+| What | Where | Built from |
+| --- | --- | --- |
+| Title, description, Open Graph, `twitter:card` | the page's `<head>` | **Profile**: site name, tagline, headline. The picture is the link-preview image you upload, else your avatar, else your initial |
+| Canonical link, `og:url` | the page's `<head>` | `SITE_URL` |
+| `lang`, and which half of a line written as `Work \| 工作` is used | `<html>` | `SITE_LANGUAGE` (`en` or `zh`) |
+| Structured data (JSON-LD): `WebSite`, and `ProfilePage` with `Person` once the owner has a name | the page's `<head>` | Site name and tagline; owner name, headline and bio; your avatar if you uploaded one; the footer's links as `sameAs` |
+| A summary of the public profile | `<noscript>` in the page | Name, headline, bio, tagline, intro, the 30-second intro if shown, public tiers' names and descriptions, starter questions, the footer's links |
+| `/robots.txt` | a route | Fixed: every crawler allowed, `/api/` and `/admin` disallowed, and the sitemap's address |
+| `/sitemap.xml` | a route | `SITE_URL`; it lists the one page |
+| `/llms.txt` | a route | The same public profile as the summary, as Markdown |
+
+**What stays private.** These read the owner's profile, the home page's own
+text, tiers whose access is *public*, and footer links that are enabled while
+the footer is shown. They never read a document, a challenge or invitation
+tier (name, description, questions or starter questions), a disabled tier, an
+invitation, or an email address. Knowledge mode changes nothing here.
+`backend/tests/test_seo.py` fails if any of those reaches the page, llms.txt,
+robots.txt or the sitemap.
+
+**What a crawler without JavaScript gets.** The head, the structured data and
+the `<noscript>` summary: who you are and what can be asked, in a few hundred
+words at most. It does not get answers, because those exist only when a
+visitor asks. Google and Bing run the script and see the page as people do;
+ChatGPT's, Claude's and Perplexity's crawlers generally don't. The page has
+one address, so that is all there is to index. Write the headline, bio and
+tagline as the sentences you want quoted.
+
+**`SITE_URL`.** Set it to the public address with nothing after the domain
+(`https://www.example.com`). On Render it may stay unset: the service's
+`onrender.com` address is used, until you add a custom domain. On any other
+deployed site without it, the canonical link, structured data and sitemap are
+left out, `/sitemap.xml` answers 404, and startup logs `SITE_URL is not set`;
+a wrong address is never guessed. Locally the address being asked is used.
+
+**AI crawlers.** robots.txt allows all of them, search and training alike. To
+refuse training while staying in AI search, add groups for `GPTBot`,
+`ClaudeBot`, `Google-Extended`, `Applebot-Extended`, `Meta-ExternalAgent` and
+`CCBot` in `robots_txt` (`backend/app/seo.py`). A CDN or firewall in front of
+the site can block crawlers whatever robots.txt says.
+
+**llms.txt does little.** Google says it ignores the file, and few crawlers
+ask for it. It is here because it costs nothing; the page's own HTML is what
+assistants read.
+
+**No `og:image` of your own yet?** The initial's picture is used. Upload a
+1200×630 image in Console → Profile for a proper card.
+
+After deploying:
+
+- [ ] Open `/robots.txt`, `/sitemap.xml` and `/llms.txt`, and the page's source: your address, your name, and nothing you keep behind a tier.
+- [ ] [Google Search Console](https://search.google.com/search-console): add the site, submit `/sitemap.xml`, inspect the home page, and check that the site is included under the generative AI control.
+- [ ] [Bing Webmaster Tools](https://www.bing.com/webmasters): add the site and submit the sitemap. This is the way into Copilot.
+- [ ] Try the address in a chat app or [opengraph.xyz](https://www.opengraph.xyz) to see the link preview.
+
+Being listed or cited is the search engines' decision; this makes the site
+readable, no more.
 
 ## Stored data
 
@@ -626,6 +691,7 @@ Run these against the live domain before sharing the link. The first four are se
 - [ ] HTTPS works at the final domain.
 - [ ] `ADMIN_COOKIE_SECURE=true`, and a unique long `ADMIN_API_KEY` and `PROGRESS_SECRET` are set.
 - [ ] `CORS_ORIGINS` is the real domain, not a localhost default. On Render it can stay unset: the app then allows the service's own address from `RENDER_EXTERNAL_URL`. Set it for a custom domain.
+- [ ] `SITE_URL` is the final domain (on Render without a custom domain it can stay unset), and the startup log has no `SITE_URL` warning. See "Search engines and AI crawlers".
 - [ ] A persistent volume exists and survives a test redeploy.
 - [ ] Provider credentials and a hard spend limit are configured (see "Capping AI spend"), and `AI_DAILY_LIMIT` suits your budget — or the self-contained build is intentionally selected.
 - [ ] The owner can sign in, upload a document and avatar, refresh, and still see them.

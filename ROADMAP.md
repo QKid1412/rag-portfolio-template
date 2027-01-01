@@ -26,6 +26,9 @@ What this template does, what it can't do yet, and what could come next.
   can write a line in both: "Work | 工作". The other themes are in English.
 - **Link previews.** A title with the owner's headline, and a picture the
   owner uploads, or their avatar or initial.
+- **Readable by search engines and AI crawlers.** Canonical link, structured
+  data, a summary for readers without JavaScript, robots.txt, a sitemap and
+  llms.txt, all from the owner's settings and public tiers only.
 - **Links as buttons.** A link in a passage the answer cites shows as a button
   that opens in a new tab, next to the owner's contacts when they fit.
 - **A fixed reply for sensitive questions.** Pay, notice period, hiring and CV
@@ -105,6 +108,10 @@ What this template does, what it can't do yet, and what could come next.
   recognised by address as well as by browser.
 - **RAG misses:** 5 of 66 evaluation cases fail; one cites the wrong document
   rather than declining.
+
+- **Crawlers get the profile, not the answers.** The site is one page, and
+  answers exist only when someone asks. A crawler that runs no JavaScript
+  reads the name, headline, bio and starter questions.
 
 ## Ideas
 
